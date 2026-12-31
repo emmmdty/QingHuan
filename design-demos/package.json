@@ -5,7 +5,7 @@
     "test": "node tools/build_v7.mjs --check && node tools/build_android_motifs.mjs --check && node tools/verify_v7.mjs"
   },
   "devDependencies": {
-    "@babel/standalone": "7.29.0",
+    "@babel/standalone": "8.1.9",
     "playwright-core": "1.66.1",
     "react": "18.3.1",
     "react-dom": "18.3.1"
