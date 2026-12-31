@@ -172,7 +172,7 @@ internal fun AiProgressBubble(
 ) {
     val design = LocalTuanJiDesign.current
     var elapsedSec by remember(task.taskId) {
-        mutableStateOf(((System.currentTimeMillis() - task.startedAtMillis) / 1000L).coerceAtLeast(0L))
+        mutableLongStateOf(((System.currentTimeMillis() - task.startedAtMillis) / 1000L).coerceAtLeast(0L))
     }
     LaunchedEffect(task.taskId) {
         while (true) {

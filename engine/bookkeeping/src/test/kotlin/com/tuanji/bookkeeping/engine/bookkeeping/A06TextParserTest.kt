@@ -83,6 +83,37 @@ class A06TextParserTest {
     }
 
     @Test
+    fun discountRateClauseWithCommaStaysInPriceComposition() {
+        val commaSeparated = "星河汽水标价40元，打8折，实付32.0元"
+        assertEquals(listOf(commaSeparated), TextSegmenter.split(commaSeparated))
+        val output = BookkeepingTextParser.parse(input(commaSeparated))
+        assertEquals(1, output.segments.size)
+        assertEquals(3_200L, output.segments.single().amountCents)
+        assertEquals(4_000L, output.amounts.first { it.role == AmountRole.ORIGINAL_PRICE }.cents)
+        assertEquals(800L, output.amounts.first { it.role == AmountRole.DISCOUNT }.cents)
+        assertEquals(3_200L, output.amounts.first { it.role == AmountRole.ACTUAL_PAID }.cents)
+
+        val fullWidthComma = BookkeepingTextParser.parse(input("星河汽水标价40元,打8折,实付32.0元"))
+        assertEquals(1, fullWidthComma.segments.size)
+        assertEquals(3_200L, fullWidthComma.segments.single().amountCents)
+    }
+
+    @Test
+    fun discountAndMultiPurchaseClausesKeepTheirBoundaries() {
+        val fullReduction = BookkeepingTextParser.parse(input("原价40元，满减8元，实付32元"))
+        assertEquals(1, fullReduction.segments.size)
+        assertEquals(3_200L, fullReduction.segments.single().amountCents)
+
+        val multiplePurchases = BookkeepingTextParser.parse(input("汽水40元，打8折，午餐30元"))
+        assertEquals(2, multiplePurchases.segments.size)
+        assertEquals(listOf(4_000L, 3_000L), multiplePurchases.segments.map { it.amountCents })
+
+        val noDiscount = BookkeepingTextParser.parse(input("咖啡20元，午餐30元"))
+        assertEquals(2, noDiscount.segments.size)
+        assertEquals(listOf(2_000L, 3_000L), noDiscount.segments.map { it.amountCents })
+    }
+
+    @Test
     fun t03_thousandsSeparator() {
         val output = BookkeepingTextParser.parse(input("房租1,200元"))
         assertEquals(1, output.segments.size)
