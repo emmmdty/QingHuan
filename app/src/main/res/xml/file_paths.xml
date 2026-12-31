@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 仅开放系统相机拍照临时目录，不通过 FileProvider 暴露私有附件或数据库目录 -->
+    <cache-path
+        name="camera_captures"
+        path="camera/" />
+</paths>

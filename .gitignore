@@ -1,0 +1,35 @@
+# Gradle / Android Studio / Kotlin
+.gradle/
+.kotlin/
+*.iml
+/.idea/
+/captures/
+.externalNativeBuild/
+.cxx/
+/local.properties
+
+# Build outputs
+/build/
+/app/build/
+/core/*/build/
+/engine/*/build/
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+*.log
+*.hprof
+/design-demos/node_modules/
+/design-demos/screenshots/v7/
+
+# Signing / packages (never commit release keys or bundled outputs)
+*.jks
+*.keystore
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Agent acceptance receipts (generated per run)
+/acceptance.json
+/diff.patch

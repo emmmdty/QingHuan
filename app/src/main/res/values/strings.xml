@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">清欢账本</string>
+    <string name="widget_app_label">清欢账本</string>
+    <string name="widget_quick_action">智记</string>
+    <string name="widget_add_action">+ 记一笔</string>
+    <string name="accessibility_service_label">清欢账本 · 自动记账</string>
+    <string name="tile_screen_capture_label">识屏记账</string>
+    <string name="accessibility_service_summary">识别白名单应用的支付/转账/红包结果页并自动入账（默认不外发）</string>
+    <string name="accessibility_service_description">开启后仅读取你勾选应用的支付成功/转账/红包结果页面，自动记入账本并在顶部显示小票；不采集密码框，不扫描其他应用。默认只在本地解析、不保存页面原文、不外发；如你另行开启「清欢智记辅助判断」或主动使用识屏记账，会把当前页面截图与分类名录发送给你配置的在线服务商，可随时关闭。</string>
+    <string name="receipt_title">已自动记入账本</string>
+    <string name="receipt_detail_placeholder">待分类 · 未识别商户</string>
+    <string name="receipt_amount_placeholder">-¥0.00</string>
+    <string name="receipt_hint">4.5秒自动收起</string>
+    <string name="receipt_action_edit_category">改分类</string>
+    <string name="receipt_action_undo">撤销</string>
+    <string name="shortcut_add">记一笔</string>
+    <string name="shortcut_ai">清欢智记</string>
+</resources>

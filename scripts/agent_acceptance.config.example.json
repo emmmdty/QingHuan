@@ -1,0 +1,14 @@
+{
+  "gates": [
+    {
+      "name": "unit-tests",
+      "command": "pwsh",
+      "arguments": ["-NoProfile", "-File", "scripts/test.ps1"]
+    },
+    {
+      "name": "static-check",
+      "command": "pwsh",
+      "arguments": ["-NoProfile", "-File", "scripts/lint.ps1"]
+    }
+  ]
+}

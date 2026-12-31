@@ -1,0 +1,532 @@
+{
+  "fixtureVersion": 1,
+  "referenceDate": "2026-12-29",
+  "referenceTime": "12:00:00",
+  "timezone": "Asia/Shanghai",
+  "bookkeepingCases": [
+    {
+      "id": "01-打车-1",
+      "text": "1月31日在高德打车花了15.2元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 1520,
+        "categoryName": "打车网约车",
+        "occurredDate": "2026-01-31"
+      },
+      "source": {
+        "sampleId": "rb-0092",
+        "merchant": "高德打车",
+        "categoryL2": "打车"
+      }
+    },
+    {
+      "id": "01-打车-2",
+      "text": "2月2日打车花了11块4，用支付宝付的",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 1140,
+        "categoryName": "打车网约车",
+        "occurredDate": "2026-02-02"
+      },
+      "source": {
+        "sampleId": "rb-0093",
+        "merchant": "高德打车",
+        "categoryL2": "打车"
+      }
+    },
+    {
+      "id": "02-滴滴-1",
+      "text": "6月19日打滴滴花了27块5",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 2750,
+        "categoryName": "打车网约车",
+        "occurredDate": "2026-06-19"
+      },
+      "source": {
+        "sampleId": "rb-0121",
+        "merchant": "滴滴出行",
+        "categoryL2": "打车"
+      }
+    },
+    {
+      "id": "02-滴滴-2",
+      "text": "8月8日用滴滴出行叫车花了8元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 800,
+        "categoryName": "打车网约车",
+        "occurredDate": "2026-08-08"
+      },
+      "source": {
+        "sampleId": "rb-0131",
+        "merchant": "滴滴出行",
+        "categoryL2": "打车"
+      }
+    },
+    {
+      "id": "03-买菜-1",
+      "text": "7月24日在盒马买菜花了108.5元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 10850,
+        "categoryName": "买菜做饭",
+        "occurredDate": "2026-07-24"
+      },
+      "source": {
+        "sampleId": "rb-0126",
+        "merchant": "盒马",
+        "categoryL2": "做饭食材"
+      }
+    },
+    {
+      "id": "04-外卖-1",
+      "text": "1月29日在淘宝闪购点外卖花了24块1",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 2410,
+        "categoryName": "三餐正餐",
+        "occurredDate": "2026-01-29"
+      },
+      "source": {
+        "sampleId": "rb-0091",
+        "merchant": "淘宝闪购",
+        "categoryL2": "外卖"
+      }
+    },
+    {
+      "id": "04-外卖-2",
+      "text": "3月25日点了份外卖花了17.67元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 1767,
+        "categoryName": "三餐正餐",
+        "occurredDate": "2026-03-25"
+      },
+      "source": {
+        "sampleId": "rb-0104",
+        "merchant": "淘宝闪购",
+        "categoryL2": "外卖"
+      }
+    },
+    {
+      "id": "05-高铁-1",
+      "text": "2月9日在铁路12306买高铁票花了154元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 15400,
+        "categoryName": "高铁机票",
+        "occurredDate": "2026-02-09"
+      },
+      "source": {
+        "sampleId": "rb-0094",
+        "merchant": "铁路12306",
+        "categoryL2": "火车"
+      }
+    },
+    {
+      "id": "05-高铁-2",
+      "text": "2月9日买高铁票花了10块5",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 1050,
+        "categoryName": "高铁机票",
+        "occurredDate": "2026-02-09"
+      },
+      "source": {
+        "sampleId": "rb-0095",
+        "merchant": "铁路12306",
+        "categoryL2": "火车"
+      }
+    },
+    {
+      "id": "06-话费-1",
+      "text": "5月29日交话费花了200块",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 20000,
+        "categoryName": "话费宽带",
+        "occurredDate": "2026-05-29"
+      },
+      "source": {
+        "sampleId": "rb-0115",
+        "merchant": "手机充值-中国移动",
+        "categoryL2": "话费"
+      }
+    },
+    {
+      "id": "06-话费-2",
+      "text": "11月11日给中国移动交话费18.63元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 1863,
+        "categoryName": "话费宽带",
+        "occurredDate": "2026-11-11"
+      },
+      "source": {
+        "sampleId": "rb-0186",
+        "merchant": "中国移动",
+        "categoryL2": "话费"
+      }
+    },
+    {
+      "id": "07-服饰-1",
+      "text": "5月13日在安踏买了双运动鞋花了76.41元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 7641,
+        "categoryName": "服饰鞋包",
+        "occurredDate": "2026-05-13"
+      },
+      "source": {
+        "sampleId": "rb-0110",
+        "merchant": "安踏官方旗舰店",
+        "categoryL2": "服饰鞋包"
+      }
+    },
+    {
+      "id": "07-服饰-2",
+      "text": "10月28日买衣服花了174块7毛9分",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 17479,
+        "categoryName": "服饰鞋包",
+        "occurredDate": "2026-10-28"
+      },
+      "source": {
+        "sampleId": "rb-0159",
+        "merchant": "京东平台商户",
+        "categoryL2": "服饰鞋包"
+      }
+    },
+    {
+      "id": "08-数码-1",
+      "text": "12月12日在京东买耳机花了7块9",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 790,
+        "categoryName": "数码电子",
+        "occurredDate": "2026-12-12"
+      },
+      "source": {
+        "sampleId": "rb-0223",
+        "merchant": "淘宝闪购",
+        "categoryL2": "数码产品"
+      }
+    },
+    {
+      "id": "09-咖啡-1",
+      "text": "2025年7月13日在瑞幸咖啡买拿铁花了0.01元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 1,
+        "categoryName": "奶茶咖啡",
+        "occurredDate": "2025-07-13"
+      },
+      "source": {
+        "sampleId": "rb-0072",
+        "merchant": "瑞幸咖啡",
+        "categoryL2": "饮品"
+      }
+    },
+    {
+      "id": "10-晚餐-1",
+      "text": "2月26日在肯德基吃晚饭花了6块",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 600,
+        "categoryName": "三餐正餐",
+        "occurredDate": "2026-02-26"
+      },
+      "source": {
+        "sampleId": "rb-0099",
+        "merchant": "肯德基",
+        "categoryL2": "饭店"
+      }
+    },
+    {
+      "id": "10-晚餐-2",
+      "text": "2月27日吃晚饭花了2.8元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 280,
+        "categoryName": "三餐正餐",
+        "occurredDate": "2026-02-27"
+      },
+      "source": {
+        "sampleId": "rb-0101",
+        "merchant": "肯德基",
+        "categoryL2": "外卖"
+      }
+    },
+    {
+      "id": "11-水果-1",
+      "text": "6月13日买水果花了29.9元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 2990,
+        "categoryName": "零食水果",
+        "occurredDate": "2026-06-13"
+      },
+      "source": {
+        "sampleId": "rb-0119",
+        "merchant": "盒马",
+        "categoryL2": "水果"
+      }
+    },
+    {
+      "id": "11-水果-2",
+      "text": "6月13日在盒马买水果花了15块9",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 1590,
+        "categoryName": "零食水果",
+        "occurredDate": "2026-06-13"
+      },
+      "source": {
+        "sampleId": "rb-0120",
+        "merchant": "盒马",
+        "categoryL2": "水果"
+      }
+    },
+    {
+      "id": "12-日用-1",
+      "text": "11月8日在京东买日用品花了0.5元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 50,
+        "categoryName": "日用百货",
+        "occurredDate": "2026-11-08"
+      },
+      "source": {
+        "sampleId": "rb-0183",
+        "merchant": "",
+        "categoryL2": "日用百货"
+      }
+    },
+    {
+      "id": "12-日用-2",
+      "text": "11月30日买日用品花了50.6元",
+      "expected": {
+        "rootType": "EXPENSE",
+        "amountCents": 5060,
+        "categoryName": "日用百货",
+        "occurredDate": "2026-11-30"
+      },
+      "source": {
+        "sampleId": "rb-0200",
+        "merchant": "京东平台商户",
+        "categoryL2": "日用百货"
+      }
+    },
+    {
+      "id": "13-工资-1",
+      "text": "8月18日工资到账10800元",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 1080000,
+        "categoryName": "工资薪水",
+        "occurredDate": "2026-08-18"
+      },
+      "source": {
+        "sampleId": "rb-0132",
+        "merchant": "示例科技公司",
+        "categoryL2": "工资收入"
+      }
+    },
+    {
+      "id": "13-工资-2",
+      "text": "9月17日发工资了，到账9600块",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 960000,
+        "categoryName": "工资薪水",
+        "occurredDate": "2026-09-17"
+      },
+      "source": {
+        "sampleId": "rb-0136",
+        "merchant": "示例科技公司",
+        "categoryL2": "工资收入"
+      }
+    },
+    {
+      "id": "14-兼职-1",
+      "text": "3月3日兼职收入160块",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 16000,
+        "categoryName": "副业兼职",
+        "occurredDate": "2026-03-03"
+      },
+      "source": {
+        "sampleId": "rb-0102",
+        "merchant": "示例教育机构",
+        "categoryL2": "副业兼职"
+      }
+    },
+    {
+      "id": "14-兼职-2",
+      "text": "7月18日副业赚了80元",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 8000,
+        "categoryName": "副业兼职",
+        "occurredDate": "2026-07-18"
+      },
+      "source": {
+        "sampleId": "rb-0125",
+        "merchant": "示例学习平台",
+        "categoryL2": "副业兼职"
+      }
+    },
+    {
+      "id": "15-红包-1",
+      "text": "2月16日收到红包24.46元",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 2446,
+        "categoryName": "红包礼金",
+        "occurredDate": "2026-02-16"
+      },
+      "source": {
+        "sampleId": "rb-0097",
+        "merchant": "示例商户22",
+        "categoryL2": "红包礼金"
+      }
+    },
+    {
+      "id": "15-红包-2",
+      "text": "12月18日收到微信红包50块",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 5000,
+        "categoryName": "红包礼金",
+        "occurredDate": "2026-12-18"
+      },
+      "source": {
+        "sampleId": "rb-0232",
+        "merchant": "示例商户36",
+        "categoryL2": "红包礼金"
+      }
+    },
+    {
+      "id": "16-闲置-1",
+      "text": "2月13日把闲置耳机卖出4块",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 400,
+        "categoryName": "闲置二手",
+        "occurredDate": "2026-02-13"
+      },
+      "source": {
+        "sampleId": "rb-0096",
+        "merchant": "示例个人卖家21",
+        "categoryL2": "闲置二手"
+      }
+    },
+    {
+      "id": "16-闲置-2",
+      "text": "12月6日在闲鱼把二手耳机卖出5元",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 500,
+        "categoryName": "闲置二手",
+        "occurredDate": "2026-12-06"
+      },
+      "source": {
+        "sampleId": "rb-0214",
+        "merchant": "",
+        "categoryL2": "闲置二手"
+      }
+    },
+    {
+      "id": "17-理财-1",
+      "text": "10月7日余额宝收益到账0.01元",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 1,
+        "categoryName": "余额宝/理财通",
+        "occurredDate": "2026-10-07"
+      },
+      "source": {
+        "sampleId": "rb-0144",
+        "merchant": "中银基金管理有限公司",
+        "categoryL2": "货币基金"
+      }
+    },
+    {
+      "id": "17-理财-2",
+      "text": "11月4日余额宝收益到账0.01元",
+      "expected": {
+        "rootType": "INCOME",
+        "amountCents": 1,
+        "categoryName": "余额宝/理财通",
+        "occurredDate": "2026-11-04"
+      },
+      "source": {
+        "sampleId": "rb-0176",
+        "merchant": "中银基金管理有限公司",
+        "categoryL2": "货币基金"
+      }
+    },
+    {
+      "id": "excluded-repay-1",
+      "text": "还花呗799元",
+      "expected": {
+        "rootType": "EXCLUDED",
+        "amountCents": 79900,
+        "categoryName": "花呗/白条还款",
+        "occurredDate": "2026-12-29"
+      },
+      "source": {
+        "sampleId": "rb-0202",
+        "merchant": "",
+        "categoryL2": "excluded"
+      }
+    }
+  ],
+  "rejectionCases": [
+    {
+      "id": "rej-refund-1",
+      "text": "昨天淘宝退款到账88元",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "refund"
+    },
+    {
+      "id": "rej-refund-2",
+      "text": "收到退款66.5元",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "refund"
+    },
+    {
+      "id": "rej-transfer-1",
+      "text": "从微信转了两千到银行卡",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "internal_transfer"
+    },
+    {
+      "id": "rej-transfer-2",
+      "text": "从支付宝转了200元到自己的银行卡",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "internal_transfer"
+    },
+    {
+      "id": "rej-not-arrived",
+      "text": "这个月工资还没到账",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "not_arrived"
+    },
+    {
+      "id": "rej-no-write",
+      "text": "这笔不用记账，午饭28",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "explicit_no_write"
+    }
+  ]
+}

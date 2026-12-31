@@ -1,0 +1,3085 @@
+{
+  "fixtureVersion": 1,
+  "seed": 20261220,
+  "count": 240,
+  "stats": {
+    "count": 240,
+    "directionCounts": {
+      "EXPENSE": 164,
+      "INCOME": 74,
+      "EXCLUDED": 2
+    },
+    "directionAmountsCents": {
+      "EXPENSE": 815659,
+      "INCOME": 4453931,
+      "EXCLUDED": 81900
+    },
+    "monthly": {
+      "2018-10": {
+        "count": 1,
+        "EXPENSE": 1750,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2019-02": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 2000,
+        "EXCLUDED": 0
+      },
+      "2019-11": {
+        "count": 1,
+        "EXPENSE": 2700,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2020-07": {
+        "count": 1,
+        "EXPENSE": 3900,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2020-09": {
+        "count": 1,
+        "EXPENSE": 560,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2020-12": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 100000,
+        "EXCLUDED": 0
+      },
+      "2021-03": {
+        "count": 1,
+        "EXPENSE": 2885,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2021-04": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 250,
+        "EXCLUDED": 0
+      },
+      "2021-05": {
+        "count": 1,
+        "EXPENSE": 941,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2021-08": {
+        "count": 1,
+        "EXPENSE": 2000,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2021-09": {
+        "count": 1,
+        "EXPENSE": 1350,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2021-10": {
+        "count": 1,
+        "EXPENSE": 2000,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2021-11": {
+        "count": 1,
+        "EXPENSE": 380,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2021-12": {
+        "count": 1,
+        "EXPENSE": 380,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2022-01": {
+        "count": 1,
+        "EXPENSE": 4099,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2022-04": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 1350,
+        "EXCLUDED": 0
+      },
+      "2022-05": {
+        "count": 1,
+        "EXPENSE": 30,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2022-06": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 1600,
+        "EXCLUDED": 0
+      },
+      "2022-07": {
+        "count": 1,
+        "EXPENSE": 3700,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2022-08": {
+        "count": 1,
+        "EXPENSE": 1802,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2022-09": {
+        "count": 2,
+        "EXPENSE": 30,
+        "INCOME": 500,
+        "EXCLUDED": 0
+      },
+      "2022-10": {
+        "count": 2,
+        "EXPENSE": 1995,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2022-12": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 5000,
+        "EXCLUDED": 0
+      },
+      "2023-02": {
+        "count": 4,
+        "EXPENSE": 0,
+        "INCOME": 9524,
+        "EXCLUDED": 0
+      },
+      "2023-03": {
+        "count": 3,
+        "EXPENSE": 0,
+        "INCOME": 2401,
+        "EXCLUDED": 0
+      },
+      "2023-04": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 2000,
+        "EXCLUDED": 0
+      },
+      "2023-06": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 6,
+        "EXCLUDED": 0
+      },
+      "2023-07": {
+        "count": 2,
+        "EXPENSE": 380,
+        "INCOME": 20000,
+        "EXCLUDED": 0
+      },
+      "2023-08": {
+        "count": 3,
+        "EXPENSE": 0,
+        "INCOME": 1800,
+        "EXCLUDED": 0
+      },
+      "2023-11": {
+        "count": 2,
+        "EXPENSE": 56621,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2023-12": {
+        "count": 3,
+        "EXPENSE": 0,
+        "INCOME": 11902,
+        "EXCLUDED": 0
+      },
+      "2024-01": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 1400,
+        "EXCLUDED": 0
+      },
+      "2024-03": {
+        "count": 2,
+        "EXPENSE": 1,
+        "INCOME": 10000,
+        "EXCLUDED": 0
+      },
+      "2024-06": {
+        "count": 4,
+        "EXPENSE": 0,
+        "INCOME": 15931,
+        "EXCLUDED": 0
+      },
+      "2024-07": {
+        "count": 2,
+        "EXPENSE": 4990,
+        "INCOME": 100000,
+        "EXCLUDED": 0
+      },
+      "2024-08": {
+        "count": 2,
+        "EXPENSE": 0,
+        "INCOME": 11727,
+        "EXCLUDED": 0
+      },
+      "2024-10": {
+        "count": 4,
+        "EXPENSE": 22296,
+        "INCOME": 2080,
+        "EXCLUDED": 0
+      },
+      "2024-11": {
+        "count": 3,
+        "EXPENSE": 4938,
+        "INCOME": 60000,
+        "EXCLUDED": 0
+      },
+      "2024-12": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 5000,
+        "EXCLUDED": 0
+      },
+      "2025-02": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 85,
+        "EXCLUDED": 0
+      },
+      "2025-03": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 12350,
+        "EXCLUDED": 0
+      },
+      "2025-04": {
+        "count": 1,
+        "EXPENSE": 1980,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2025-05": {
+        "count": 1,
+        "EXPENSE": 33461,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2025-06": {
+        "count": 3,
+        "EXPENSE": 0,
+        "INCOME": 3199,
+        "EXCLUDED": 0
+      },
+      "2025-07": {
+        "count": 5,
+        "EXPENSE": 9201,
+        "INCOME": 1,
+        "EXCLUDED": 0
+      },
+      "2025-08": {
+        "count": 5,
+        "EXPENSE": 2907,
+        "INCOME": 101060,
+        "EXCLUDED": 0
+      },
+      "2025-09": {
+        "count": 4,
+        "EXPENSE": 11200,
+        "INCOME": 48450,
+        "EXCLUDED": 0
+      },
+      "2025-10": {
+        "count": 1,
+        "EXPENSE": 485,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2025-11": {
+        "count": 3,
+        "EXPENSE": 780,
+        "INCOME": 60188,
+        "EXCLUDED": 0
+      },
+      "2025-12": {
+        "count": 1,
+        "EXPENSE": 0,
+        "INCOME": 1,
+        "EXCLUDED": 0
+      },
+      "2026-01": {
+        "count": 3,
+        "EXPENSE": 4530,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2026-02": {
+        "count": 9,
+        "EXPENSE": 19251,
+        "INCOME": 62846,
+        "EXCLUDED": 0
+      },
+      "2026-03": {
+        "count": 4,
+        "EXPENSE": 3847,
+        "INCOME": 16000,
+        "EXCLUDED": 0
+      },
+      "2026-04": {
+        "count": 1,
+        "EXPENSE": 1840,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2026-05": {
+        "count": 9,
+        "EXPENSE": 48863,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2026-06": {
+        "count": 9,
+        "EXPENSE": 31622,
+        "INCOME": 0,
+        "EXCLUDED": 0
+      },
+      "2026-07": {
+        "count": 3,
+        "EXPENSE": 15821,
+        "INCOME": 8000,
+        "EXCLUDED": 0
+      },
+      "2026-08": {
+        "count": 5,
+        "EXPENSE": 37922,
+        "INCOME": 1080000,
+        "EXCLUDED": 0
+      },
+      "2026-09": {
+        "count": 5,
+        "EXPENSE": 3277,
+        "INCOME": 960000,
+        "EXCLUDED": 0
+      },
+      "2026-10": {
+        "count": 27,
+        "EXPENSE": 86260,
+        "INCOME": 1510653,
+        "EXCLUDED": 0
+      },
+      "2026-11": {
+        "count": 36,
+        "EXPENSE": 283893,
+        "INCOME": 110527,
+        "EXCLUDED": 0
+      },
+      "2026-12": {
+        "count": 40,
+        "EXPENSE": 98791,
+        "INCOME": 116100,
+        "EXCLUDED": 81900
+      }
+    },
+    "channelCounts": {
+      "京东钱包": 14,
+      "储值卡": 1,
+      "微信支付": 96,
+      "抖音钱包": 1,
+      "支付宝": 84,
+      "银联": 44
+    },
+    "l1Counts": {
+      "EXCLUDED:资金划转": 2,
+      "EXPENSE:交通出行": 36,
+      "EXPENSE:人情往来": 5,
+      "EXPENSE:休闲娱乐": 12,
+      "EXPENSE:其他支出": 6,
+      "EXPENSE:医疗健康": 7,
+      "EXPENSE:历史数据": 3,
+      "EXPENSE:居住生活": 7,
+      "EXPENSE:教育成长": 4,
+      "EXPENSE:旅游": 4,
+      "EXPENSE:日用购物": 6,
+      "EXPENSE:服饰美妆": 9,
+      "EXPENSE:生活服务": 7,
+      "EXPENSE:资金划转": 1,
+      "EXPENSE:运动健身": 3,
+      "EXPENSE:通讯数码": 14,
+      "EXPENSE:金融保险": 2,
+      "EXPENSE:餐饮食品": 38,
+      "INCOME:交通出行": 4,
+      "INCOME:亲友给予": 5,
+      "INCOME:人情往来": 1,
+      "INCOME:休闲娱乐": 1,
+      "INCOME:其他进账": 7,
+      "INCOME:医疗健康": 2,
+      "INCOME:历史数据": 4,
+      "INCOME:奖励补助": 6,
+      "INCOME:居住生活": 4,
+      "INCOME:教育成长": 4,
+      "INCOME:日用购物": 2,
+      "INCOME:服饰美妆": 1,
+      "INCOME:理财收益": 6,
+      "INCOME:生活服务": 1,
+      "INCOME:职业收入": 13,
+      "INCOME:资金划转": 2,
+      "INCOME:通讯数码": 3,
+      "INCOME:金融保险": 1,
+      "INCOME:餐饮食品": 7
+    },
+    "merchantDistinct": 95,
+    "dateMin": "2018-10-02",
+    "dateMax": "2026-12-24",
+    "rowsSha256": "4320c6cd9e8d79d6b45ba17ee118390b2cf13b8bbf1684dcd78593a6690e8028"
+  },
+  "rows": [
+    {
+      "sampleId": "rb-0001",
+      "date": "2018-10-02",
+      "direction": "EXPENSE",
+      "amountCents": 1750,
+      "merchant": "肯德基",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0002",
+      "date": "2019-02-01",
+      "direction": "INCOME",
+      "amountCents": 2000,
+      "merchant": "示例商户1",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "历史数据",
+      "categoryL2": "无法分类"
+    },
+    {
+      "sampleId": "rb-0003",
+      "date": "2019-11-10",
+      "direction": "EXPENSE",
+      "amountCents": 2700,
+      "merchant": "中国铁路网络有限公司",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0004",
+      "date": "2020-07-20",
+      "direction": "EXPENSE",
+      "amountCents": 3900,
+      "merchant": "中国铁路网络有限公司",
+      "account": "支付宝-农业银行储蓄卡(6006)",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0005",
+      "date": "2020-09-06",
+      "direction": "EXPENSE",
+      "amountCents": 560,
+      "merchant": "滴滴出行",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "历史数据",
+      "categoryL2": "无法分类"
+    },
+    {
+      "sampleId": "rb-0006",
+      "date": "2020-12-12",
+      "direction": "INCOME",
+      "amountCents": 100000,
+      "merchant": "示例商户2",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "亲友给予",
+      "categoryL2": "生活费"
+    },
+    {
+      "sampleId": "rb-0007",
+      "date": "2021-03-04",
+      "direction": "EXPENSE",
+      "amountCents": 2885,
+      "merchant": "滴滴出行",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "历史数据",
+      "categoryL2": "无法分类"
+    },
+    {
+      "sampleId": "rb-0008",
+      "date": "2021-04-29",
+      "direction": "INCOME",
+      "amountCents": 250,
+      "merchant": "示例商户3",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0009",
+      "date": "2021-05-16",
+      "direction": "EXPENSE",
+      "amountCents": 941,
+      "merchant": "滴滴出行",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "历史数据",
+      "categoryL2": "无法分类"
+    },
+    {
+      "sampleId": "rb-0010",
+      "date": "2021-08-21",
+      "direction": "EXPENSE",
+      "amountCents": 2000,
+      "merchant": "肯德基",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0011",
+      "date": "2021-09-18",
+      "direction": "EXPENSE",
+      "amountCents": 1350,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-工商银行储蓄卡(2002)",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0012",
+      "date": "2021-10-02",
+      "direction": "EXPENSE",
+      "amountCents": 2000,
+      "merchant": "手机充值-中国移动",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "通讯数码",
+      "categoryL2": "话费"
+    },
+    {
+      "sampleId": "rb-0013",
+      "date": "2021-11-14",
+      "direction": "EXPENSE",
+      "amountCents": 380,
+      "merchant": "示例商户4",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "生活服务",
+      "categoryL2": "洗衣洗护"
+    },
+    {
+      "sampleId": "rb-0014",
+      "date": "2021-12-30",
+      "direction": "EXPENSE",
+      "amountCents": 380,
+      "merchant": "示例商户4",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "生活服务",
+      "categoryL2": "洗衣洗护"
+    },
+    {
+      "sampleId": "rb-0015",
+      "date": "2022-01-11",
+      "direction": "EXPENSE",
+      "amountCents": 4099,
+      "merchant": "铁路12306",
+      "account": "支付宝-示例农商银行储蓄卡(7007)",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0016",
+      "date": "2022-04-21",
+      "direction": "INCOME",
+      "amountCents": 1350,
+      "merchant": "示例商户5",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "历史数据",
+      "categoryL2": "无法分类"
+    },
+    {
+      "sampleId": "rb-0017",
+      "date": "2022-05-10",
+      "direction": "EXPENSE",
+      "amountCents": 30,
+      "merchant": "哈啰出行",
+      "account": "支付宝-示例农商银行储蓄卡(7007)",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "公交地铁"
+    },
+    {
+      "sampleId": "rb-0018",
+      "date": "2022-06-13",
+      "direction": "INCOME",
+      "amountCents": 1600,
+      "merchant": "示例商户6",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "历史数据",
+      "categoryL2": "无法分类"
+    },
+    {
+      "sampleId": "rb-0019",
+      "date": "2022-07-09",
+      "direction": "EXPENSE",
+      "amountCents": 3700,
+      "merchant": "肯德基",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0020",
+      "date": "2022-08-13",
+      "direction": "EXPENSE",
+      "amountCents": 1802,
+      "merchant": "高德打车",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0021",
+      "date": "2022-09-02",
+      "direction": "EXPENSE",
+      "amountCents": 30,
+      "merchant": "哈啰出行",
+      "account": "支付宝-示例农商银行储蓄卡(7007)",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "公交地铁"
+    },
+    {
+      "sampleId": "rb-0022",
+      "date": "2022-09-20",
+      "direction": "INCOME",
+      "amountCents": 500,
+      "merchant": "示例商户7",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0023",
+      "date": "2022-10-22",
+      "direction": "EXPENSE",
+      "amountCents": 405,
+      "merchant": "起点中文网",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "影音会员"
+    },
+    {
+      "sampleId": "rb-0024",
+      "date": "2022-10-29",
+      "direction": "EXPENSE",
+      "amountCents": 1590,
+      "merchant": "阿里健康大药房",
+      "account": "支付宝-邮储银行储蓄卡(5005)",
+      "channel": "支付宝",
+      "categoryL1": "医疗健康",
+      "categoryL2": "药品器械"
+    },
+    {
+      "sampleId": "rb-0025",
+      "date": "2022-12-02",
+      "direction": "INCOME",
+      "amountCents": 5000,
+      "merchant": "示例商户8",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "历史数据",
+      "categoryL2": "无法分类"
+    },
+    {
+      "sampleId": "rb-0026",
+      "date": "2023-02-13",
+      "direction": "INCOME",
+      "amountCents": 1664,
+      "merchant": "示例商户9",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "加油充电"
+    },
+    {
+      "sampleId": "rb-0027",
+      "date": "2023-02-13",
+      "direction": "INCOME",
+      "amountCents": 1360,
+      "merchant": "示例商户8",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0028",
+      "date": "2023-02-17",
+      "direction": "INCOME",
+      "amountCents": 5900,
+      "merchant": "示例个人卖家10",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "教育成长",
+      "categoryL2": "文具教具"
+    },
+    {
+      "sampleId": "rb-0029",
+      "date": "2023-02-21",
+      "direction": "INCOME",
+      "amountCents": 600,
+      "merchant": "示例商户11",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "居住生活",
+      "categoryL2": "水电燃气"
+    },
+    {
+      "sampleId": "rb-0030",
+      "date": "2023-03-07",
+      "direction": "INCOME",
+      "amountCents": 350,
+      "merchant": "示例商户5",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0031",
+      "date": "2023-03-17",
+      "direction": "INCOME",
+      "amountCents": 1380,
+      "merchant": "",
+      "account": "支付宝-工商银行储蓄卡(2002)",
+      "channel": "支付宝",
+      "categoryL1": "居住生活",
+      "categoryL2": "水电燃气"
+    },
+    {
+      "sampleId": "rb-0032",
+      "date": "2023-03-20",
+      "direction": "INCOME",
+      "amountCents": 671,
+      "merchant": "",
+      "account": "支付宝-工商银行储蓄卡(2002)",
+      "channel": "支付宝",
+      "categoryL1": "居住生活",
+      "categoryL2": "水电燃气"
+    },
+    {
+      "sampleId": "rb-0033",
+      "date": "2023-04-11",
+      "direction": "INCOME",
+      "amountCents": 2000,
+      "merchant": "",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "生活服务",
+      "categoryL2": "美容美发"
+    },
+    {
+      "sampleId": "rb-0034",
+      "date": "2023-06-20",
+      "direction": "INCOME",
+      "amountCents": 6,
+      "merchant": "",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "理财收益",
+      "categoryL2": "基金与利息"
+    },
+    {
+      "sampleId": "rb-0035",
+      "date": "2023-07-09",
+      "direction": "EXPENSE",
+      "amountCents": 380,
+      "merchant": "示例商户4",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "生活服务",
+      "categoryL2": "洗衣洗护"
+    },
+    {
+      "sampleId": "rb-0036",
+      "date": "2023-07-20",
+      "direction": "INCOME",
+      "amountCents": 20000,
+      "merchant": "示例出行服务",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "公交地铁"
+    },
+    {
+      "sampleId": "rb-0037",
+      "date": "2023-08-14",
+      "direction": "INCOME",
+      "amountCents": 200,
+      "merchant": "示例医疗商城",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "医疗健康",
+      "categoryL2": "药品器械"
+    },
+    {
+      "sampleId": "rb-0038",
+      "date": "2023-08-17",
+      "direction": "INCOME",
+      "amountCents": 500,
+      "merchant": "",
+      "account": "支付宝-邮储银行储蓄卡(5005)",
+      "channel": "支付宝",
+      "categoryL1": "教育成长",
+      "categoryL2": "书籍报刊"
+    },
+    {
+      "sampleId": "rb-0039",
+      "date": "2023-08-24",
+      "direction": "INCOME",
+      "amountCents": 1100,
+      "merchant": "众安在线财产保险股份有限公司",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "金融保险",
+      "categoryL2": "保险费"
+    },
+    {
+      "sampleId": "rb-0040",
+      "date": "2023-11-03",
+      "direction": "EXPENSE",
+      "amountCents": 56021,
+      "merchant": "安踏官方网店",
+      "account": "支付宝-邮储银行储蓄卡(5005)",
+      "channel": "支付宝",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "服饰鞋包"
+    },
+    {
+      "sampleId": "rb-0041",
+      "date": "2023-11-20",
+      "direction": "EXPENSE",
+      "amountCents": 600,
+      "merchant": "起点读书",
+      "account": "支付宝-邮储银行储蓄卡(5005)",
+      "channel": "支付宝",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "影音会员"
+    },
+    {
+      "sampleId": "rb-0042",
+      "date": "2023-12-04",
+      "direction": "INCOME",
+      "amountCents": 2000,
+      "merchant": "示例个人卖家12",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "教育成长",
+      "categoryL2": "培训考试"
+    },
+    {
+      "sampleId": "rb-0043",
+      "date": "2023-12-11",
+      "direction": "INCOME",
+      "amountCents": 9900,
+      "merchant": "",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "教育成长",
+      "categoryL2": "培训考试"
+    },
+    {
+      "sampleId": "rb-0044",
+      "date": "2023-12-13",
+      "direction": "INCOME",
+      "amountCents": 2,
+      "merchant": "示例商户13",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "其他进账",
+      "categoryL2": "返现奖励"
+    },
+    {
+      "sampleId": "rb-0045",
+      "date": "2024-01-23",
+      "direction": "INCOME",
+      "amountCents": 1400,
+      "merchant": "示例商户14",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0046",
+      "date": "2024-03-01",
+      "direction": "INCOME",
+      "amountCents": 10000,
+      "merchant": "",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "资金划转",
+      "categoryL2": "储值卡充值"
+    },
+    {
+      "sampleId": "rb-0047",
+      "date": "2024-03-04",
+      "direction": "EXPENSE",
+      "amountCents": 1,
+      "merchant": "腾讯公益慈善基金会",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "其他支出",
+      "categoryL2": "公益捐赠"
+    },
+    {
+      "sampleId": "rb-0048",
+      "date": "2024-06-07",
+      "direction": "INCOME",
+      "amountCents": 430,
+      "merchant": "示例商户15",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0049",
+      "date": "2024-06-11",
+      "direction": "INCOME",
+      "amountCents": 5450,
+      "merchant": "示例商户8",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0050",
+      "date": "2024-06-24",
+      "direction": "INCOME",
+      "amountCents": 1,
+      "merchant": "国寿安保基金管理有限责任公司",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "理财收益",
+      "categoryL2": "货币基金"
+    },
+    {
+      "sampleId": "rb-0051",
+      "date": "2024-06-25",
+      "direction": "INCOME",
+      "amountCents": 10050,
+      "merchant": "",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "资金划转",
+      "categoryL2": "储值卡充值"
+    },
+    {
+      "sampleId": "rb-0052",
+      "date": "2024-07-04",
+      "direction": "EXPENSE",
+      "amountCents": 4990,
+      "merchant": "中国移动",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "通讯数码",
+      "categoryL2": "话费"
+    },
+    {
+      "sampleId": "rb-0053",
+      "date": "2024-07-11",
+      "direction": "INCOME",
+      "amountCents": 100000,
+      "merchant": "示例商户16",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "亲友给予",
+      "categoryL2": "生活费"
+    },
+    {
+      "sampleId": "rb-0054",
+      "date": "2024-08-07",
+      "direction": "INCOME",
+      "amountCents": 11726,
+      "merchant": "余额退费",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "通讯数码",
+      "categoryL2": "话费"
+    },
+    {
+      "sampleId": "rb-0055",
+      "date": "2024-08-29",
+      "direction": "INCOME",
+      "amountCents": 1,
+      "merchant": "中银基金管理有限公司",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "理财收益",
+      "categoryL2": "货币基金"
+    },
+    {
+      "sampleId": "rb-0056",
+      "date": "2024-10-12",
+      "direction": "EXPENSE",
+      "amountCents": 9980,
+      "merchant": "中国移动",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "通讯数码",
+      "categoryL2": "话费"
+    },
+    {
+      "sampleId": "rb-0057",
+      "date": "2024-10-16",
+      "direction": "INCOME",
+      "amountCents": 80,
+      "merchant": "示例个人卖家17",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "其他进账",
+      "categoryL2": "闲置二手"
+    },
+    {
+      "sampleId": "rb-0058",
+      "date": "2024-10-23",
+      "direction": "INCOME",
+      "amountCents": 2000,
+      "merchant": "",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "医疗健康",
+      "categoryL2": "营养保健"
+    },
+    {
+      "sampleId": "rb-0059",
+      "date": "2024-10-30",
+      "direction": "EXPENSE",
+      "amountCents": 12316,
+      "merchant": "安踏官方网店",
+      "account": "支付宝-邮储银行储蓄卡(5005)",
+      "channel": "支付宝",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "服饰鞋包"
+    },
+    {
+      "sampleId": "rb-0060",
+      "date": "2024-11-06",
+      "direction": "EXPENSE",
+      "amountCents": 2706,
+      "merchant": "安踏官方网店",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "服饰鞋包"
+    },
+    {
+      "sampleId": "rb-0061",
+      "date": "2024-11-22",
+      "direction": "EXPENSE",
+      "amountCents": 2232,
+      "merchant": "高德打车",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0062",
+      "date": "2024-11-26",
+      "direction": "INCOME",
+      "amountCents": 60000,
+      "merchant": "示例研究院",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "奖励补助",
+      "categoryL2": "奖助学金"
+    },
+    {
+      "sampleId": "rb-0063",
+      "date": "2024-12-12",
+      "direction": "INCOME",
+      "amountCents": 5000,
+      "merchant": "",
+      "account": "京东钱包-邮储银行储蓄卡(5005)",
+      "channel": "京东钱包",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "服饰鞋包"
+    },
+    {
+      "sampleId": "rb-0064",
+      "date": "2025-02-24",
+      "direction": "INCOME",
+      "amountCents": 85,
+      "merchant": "京东平台商户（膳魔师保温杯）",
+      "account": "京东钱包-工商银行储蓄卡(2002)",
+      "channel": "京东钱包",
+      "categoryL1": "日用购物",
+      "categoryL2": "厨房用品"
+    },
+    {
+      "sampleId": "rb-0065",
+      "date": "2025-03-13",
+      "direction": "INCOME",
+      "amountCents": 12350,
+      "merchant": "示例大学",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "奖励补助",
+      "categoryL2": "奖助学金"
+    },
+    {
+      "sampleId": "rb-0066",
+      "date": "2025-04-26",
+      "direction": "EXPENSE",
+      "amountCents": 1980,
+      "merchant": "京东外卖",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0067",
+      "date": "2025-05-22",
+      "direction": "EXPENSE",
+      "amountCents": 33461,
+      "merchant": "京东平台商户",
+      "account": "京东钱包-邮储银行储蓄卡(5005)",
+      "channel": "京东钱包",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "服饰鞋包"
+    },
+    {
+      "sampleId": "rb-0068",
+      "date": "2025-06-18",
+      "direction": "INCOME",
+      "amountCents": 199,
+      "merchant": "",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "通讯数码",
+      "categoryL2": "软件服务"
+    },
+    {
+      "sampleId": "rb-0069",
+      "date": "2025-06-26",
+      "direction": "INCOME",
+      "amountCents": 1200,
+      "merchant": "示例个人卖家18",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "其他进账",
+      "categoryL2": "闲置二手"
+    },
+    {
+      "sampleId": "rb-0070",
+      "date": "2025-06-27",
+      "direction": "INCOME",
+      "amountCents": 1800,
+      "merchant": "示例商户19",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "居住生活",
+      "categoryL2": "维修维护"
+    },
+    {
+      "sampleId": "rb-0071",
+      "date": "2025-07-06",
+      "direction": "EXPENSE",
+      "amountCents": 4400,
+      "merchant": "",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "聚会娱乐"
+    },
+    {
+      "sampleId": "rb-0072",
+      "date": "2025-07-13",
+      "direction": "EXPENSE",
+      "amountCents": 1,
+      "merchant": "瑞幸咖啡",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饮品"
+    },
+    {
+      "sampleId": "rb-0073",
+      "date": "2025-07-18",
+      "direction": "EXPENSE",
+      "amountCents": 1500,
+      "merchant": "示例商户20",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "人情往来",
+      "categoryL2": "礼物"
+    },
+    {
+      "sampleId": "rb-0074",
+      "date": "2025-07-20",
+      "direction": "EXPENSE",
+      "amountCents": 3300,
+      "merchant": "铁路12306",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0075",
+      "date": "2025-07-24",
+      "direction": "INCOME",
+      "amountCents": 1,
+      "merchant": "瑞幸咖啡",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饮品"
+    },
+    {
+      "sampleId": "rb-0076",
+      "date": "2025-08-13",
+      "direction": "INCOME",
+      "amountCents": 1060,
+      "merchant": "用户退费",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "通讯数码",
+      "categoryL2": "话费"
+    },
+    {
+      "sampleId": "rb-0077",
+      "date": "2025-08-16",
+      "direction": "EXPENSE",
+      "amountCents": 2520,
+      "merchant": "高德打车",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0078",
+      "date": "2025-08-16",
+      "direction": "EXPENSE",
+      "amountCents": 293,
+      "merchant": "盒马",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饮品"
+    },
+    {
+      "sampleId": "rb-0079",
+      "date": "2025-08-16",
+      "direction": "EXPENSE",
+      "amountCents": 94,
+      "merchant": "盒马",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饮品"
+    },
+    {
+      "sampleId": "rb-0080",
+      "date": "2025-08-30",
+      "direction": "INCOME",
+      "amountCents": 100000,
+      "merchant": "示例商户16",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "亲友给予",
+      "categoryL2": "生活费"
+    },
+    {
+      "sampleId": "rb-0081",
+      "date": "2025-09-02",
+      "direction": "INCOME",
+      "amountCents": 48000,
+      "merchant": "示例教育机构",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0082",
+      "date": "2025-09-05",
+      "direction": "EXPENSE",
+      "amountCents": 1200,
+      "merchant": "起点中文网",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "影音会员"
+    },
+    {
+      "sampleId": "rb-0083",
+      "date": "2025-09-14",
+      "direction": "INCOME",
+      "amountCents": 450,
+      "merchant": "",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "日用购物",
+      "categoryL2": "日用百货"
+    },
+    {
+      "sampleId": "rb-0084",
+      "date": "2025-09-21",
+      "direction": "EXPENSE",
+      "amountCents": 10000,
+      "merchant": "京东外卖",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "资金划转",
+      "categoryL2": "储值卡充值"
+    },
+    {
+      "sampleId": "rb-0085",
+      "date": "2025-10-26",
+      "direction": "EXPENSE",
+      "amountCents": 485,
+      "merchant": "滴滴出行",
+      "account": "微信支付-工商银行储蓄卡(2002)",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0086",
+      "date": "2025-11-08",
+      "direction": "INCOME",
+      "amountCents": 188,
+      "merchant": "示例鲜花店",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "人情往来",
+      "categoryL2": "礼物"
+    },
+    {
+      "sampleId": "rb-0087",
+      "date": "2025-11-10",
+      "direction": "EXPENSE",
+      "amountCents": 780,
+      "merchant": "高德打车",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0088",
+      "date": "2025-11-28",
+      "direction": "INCOME",
+      "amountCents": 60000,
+      "merchant": "示例研究院",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "奖励补助",
+      "categoryL2": "奖助学金"
+    },
+    {
+      "sampleId": "rb-0089",
+      "date": "2025-12-11",
+      "direction": "INCOME",
+      "amountCents": 1,
+      "merchant": "中银基金管理有限公司",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "理财收益",
+      "categoryL2": "货币基金"
+    },
+    {
+      "sampleId": "rb-0090",
+      "date": "2026-01-03",
+      "direction": "EXPENSE",
+      "amountCents": 600,
+      "merchant": "起点中文网",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "影音会员"
+    },
+    {
+      "sampleId": "rb-0091",
+      "date": "2026-01-29",
+      "direction": "EXPENSE",
+      "amountCents": 2410,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0092",
+      "date": "2026-01-31",
+      "direction": "EXPENSE",
+      "amountCents": 1520,
+      "merchant": "高德打车",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0093",
+      "date": "2026-02-02",
+      "direction": "EXPENSE",
+      "amountCents": 1140,
+      "merchant": "高德打车",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0094",
+      "date": "2026-02-09",
+      "direction": "EXPENSE",
+      "amountCents": 15400,
+      "merchant": "铁路12306",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0095",
+      "date": "2026-02-09",
+      "direction": "EXPENSE",
+      "amountCents": 1050,
+      "merchant": "铁路12306",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0096",
+      "date": "2026-02-13",
+      "direction": "INCOME",
+      "amountCents": 400,
+      "merchant": "示例个人卖家21",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "其他进账",
+      "categoryL2": "闲置二手"
+    },
+    {
+      "sampleId": "rb-0097",
+      "date": "2026-02-16",
+      "direction": "INCOME",
+      "amountCents": 2446,
+      "merchant": "示例商户22",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "亲友给予",
+      "categoryL2": "红包礼金"
+    },
+    {
+      "sampleId": "rb-0098",
+      "date": "2026-02-24",
+      "direction": "EXPENSE",
+      "amountCents": 781,
+      "merchant": "高德打车",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0099",
+      "date": "2026-02-26",
+      "direction": "EXPENSE",
+      "amountCents": 600,
+      "merchant": "肯德基",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0100",
+      "date": "2026-02-27",
+      "direction": "INCOME",
+      "amountCents": 60000,
+      "merchant": "示例研究院",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "奖励补助",
+      "categoryL2": "奖助学金"
+    },
+    {
+      "sampleId": "rb-0101",
+      "date": "2026-02-27",
+      "direction": "EXPENSE",
+      "amountCents": 280,
+      "merchant": "肯德基",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0102",
+      "date": "2026-03-03",
+      "direction": "INCOME",
+      "amountCents": 16000,
+      "merchant": "示例教育机构",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0103",
+      "date": "2026-03-16",
+      "direction": "EXPENSE",
+      "amountCents": 600,
+      "merchant": "起点中文网",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "影音会员"
+    },
+    {
+      "sampleId": "rb-0104",
+      "date": "2026-03-25",
+      "direction": "EXPENSE",
+      "amountCents": 1767,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-工商银行储蓄卡(2002)",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0105",
+      "date": "2026-03-26",
+      "direction": "EXPENSE",
+      "amountCents": 1480,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0106",
+      "date": "2026-04-11",
+      "direction": "EXPENSE",
+      "amountCents": 1840,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0107",
+      "date": "2026-05-02",
+      "direction": "EXPENSE",
+      "amountCents": 1590,
+      "merchant": "京东平台商户",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "医疗健康",
+      "categoryL2": "药品器械"
+    },
+    {
+      "sampleId": "rb-0108",
+      "date": "2026-05-10",
+      "direction": "EXPENSE",
+      "amountCents": 1549,
+      "merchant": "高德打车",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0109",
+      "date": "2026-05-10",
+      "direction": "EXPENSE",
+      "amountCents": 891,
+      "merchant": "高德打车",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0110",
+      "date": "2026-05-13",
+      "direction": "EXPENSE",
+      "amountCents": 7641,
+      "merchant": "安踏官方旗舰店",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "服饰鞋包"
+    },
+    {
+      "sampleId": "rb-0111",
+      "date": "2026-05-15",
+      "direction": "EXPENSE",
+      "amountCents": 2600,
+      "merchant": "铁路12306",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0112",
+      "date": "2026-05-16",
+      "direction": "EXPENSE",
+      "amountCents": 2600,
+      "merchant": "铁路12306",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0113",
+      "date": "2026-05-21",
+      "direction": "EXPENSE",
+      "amountCents": 9912,
+      "merchant": "京东平台商户",
+      "account": "京东钱包-工商银行储蓄卡(2002)",
+      "channel": "京东钱包",
+      "categoryL1": "居住生活",
+      "categoryL2": "家具家电"
+    },
+    {
+      "sampleId": "rb-0114",
+      "date": "2026-05-23",
+      "direction": "EXPENSE",
+      "amountCents": 2080,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0115",
+      "date": "2026-05-29",
+      "direction": "EXPENSE",
+      "amountCents": 20000,
+      "merchant": "手机充值-中国移动",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "通讯数码",
+      "categoryL2": "话费"
+    },
+    {
+      "sampleId": "rb-0116",
+      "date": "2026-06-03",
+      "direction": "EXPENSE",
+      "amountCents": 8700,
+      "merchant": "铁路12306",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0117",
+      "date": "2026-06-07",
+      "direction": "EXPENSE",
+      "amountCents": 660,
+      "merchant": "盒马",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "预制代餐"
+    },
+    {
+      "sampleId": "rb-0118",
+      "date": "2026-06-13",
+      "direction": "EXPENSE",
+      "amountCents": 2990,
+      "merchant": "盒马",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0119",
+      "date": "2026-06-13",
+      "direction": "EXPENSE",
+      "amountCents": 2990,
+      "merchant": "盒马",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "水果"
+    },
+    {
+      "sampleId": "rb-0120",
+      "date": "2026-06-13",
+      "direction": "EXPENSE",
+      "amountCents": 1590,
+      "merchant": "盒马",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "水果"
+    },
+    {
+      "sampleId": "rb-0121",
+      "date": "2026-06-19",
+      "direction": "EXPENSE",
+      "amountCents": 2750,
+      "merchant": "滴滴出行",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0122",
+      "date": "2026-06-26",
+      "direction": "EXPENSE",
+      "amountCents": 1,
+      "merchant": "腾讯公益慈善基金会",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "其他支出",
+      "categoryL2": "公益捐赠"
+    },
+    {
+      "sampleId": "rb-0123",
+      "date": "2026-06-28",
+      "direction": "EXPENSE",
+      "amountCents": 855,
+      "merchant": "高德打车",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0124",
+      "date": "2026-06-29",
+      "direction": "EXPENSE",
+      "amountCents": 11086,
+      "merchant": "京东平台商户",
+      "account": "京东钱包-京东白条",
+      "channel": "京东钱包",
+      "categoryL1": "居住生活",
+      "categoryL2": "家具家电"
+    },
+    {
+      "sampleId": "rb-0125",
+      "date": "2026-07-18",
+      "direction": "INCOME",
+      "amountCents": 8000,
+      "merchant": "示例学习平台",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0126",
+      "date": "2026-07-24",
+      "direction": "EXPENSE",
+      "amountCents": 10850,
+      "merchant": "盒马",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "做饭食材"
+    },
+    {
+      "sampleId": "rb-0127",
+      "date": "2026-07-30",
+      "direction": "EXPENSE",
+      "amountCents": 4971,
+      "merchant": "京东平台商户",
+      "account": "京东钱包-京东白条",
+      "channel": "京东钱包",
+      "categoryL1": "居住生活",
+      "categoryL2": "家具家电"
+    },
+    {
+      "sampleId": "rb-0128",
+      "date": "2026-08-01",
+      "direction": "EXPENSE",
+      "amountCents": 5420,
+      "merchant": "盒马",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "零食"
+    },
+    {
+      "sampleId": "rb-0129",
+      "date": "2026-08-02",
+      "direction": "EXPENSE",
+      "amountCents": 21802,
+      "merchant": "示例商户23",
+      "account": "微信支付-零花钱",
+      "channel": "微信支付",
+      "categoryL1": "人情往来",
+      "categoryL2": "礼金红包"
+    },
+    {
+      "sampleId": "rb-0130",
+      "date": "2026-08-04",
+      "direction": "EXPENSE",
+      "amountCents": 9900,
+      "merchant": "京东平台商户",
+      "account": "京东钱包-京东白条",
+      "channel": "京东钱包",
+      "categoryL1": "日用购物",
+      "categoryL2": "购物会员"
+    },
+    {
+      "sampleId": "rb-0131",
+      "date": "2026-08-08",
+      "direction": "EXPENSE",
+      "amountCents": 800,
+      "merchant": "滴滴出行",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0132",
+      "date": "2026-08-18",
+      "direction": "INCOME",
+      "amountCents": 1080000,
+      "merchant": "示例科技公司",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "职业收入",
+      "categoryL2": "工资收入"
+    },
+    {
+      "sampleId": "rb-0133",
+      "date": "2026-09-01",
+      "direction": "EXPENSE",
+      "amountCents": 1548,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0134",
+      "date": "2026-09-05",
+      "direction": "EXPENSE",
+      "amountCents": 1140,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饮品"
+    },
+    {
+      "sampleId": "rb-0135",
+      "date": "2026-09-05",
+      "direction": "EXPENSE",
+      "amountCents": 579,
+      "merchant": "京东平台商户",
+      "account": "京东钱包-京东白条",
+      "channel": "京东钱包",
+      "categoryL1": "教育成长",
+      "categoryL2": "文具教具"
+    },
+    {
+      "sampleId": "rb-0136",
+      "date": "2026-09-17",
+      "direction": "INCOME",
+      "amountCents": 960000,
+      "merchant": "示例科技公司",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "职业收入",
+      "categoryL2": "工资收入"
+    },
+    {
+      "sampleId": "rb-0137",
+      "date": "2026-09-25",
+      "direction": "EXPENSE",
+      "amountCents": 10,
+      "merchant": "肯德基",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0138",
+      "date": "2026-10-01",
+      "direction": "EXPENSE",
+      "amountCents": 3990,
+      "merchant": "抖音生活服务",
+      "account": "抖音钱包-农业银行储蓄卡(1001)",
+      "channel": "抖音钱包",
+      "categoryL1": "旅游",
+      "categoryL2": "景点门票"
+    },
+    {
+      "sampleId": "rb-0139",
+      "date": "2026-10-01",
+      "direction": "EXPENSE",
+      "amountCents": 2690,
+      "merchant": "京东平台商户",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "日用购物",
+      "categoryL2": "厨房用品"
+    },
+    {
+      "sampleId": "rb-0140",
+      "date": "2026-10-03",
+      "direction": "EXPENSE",
+      "amountCents": 550,
+      "merchant": "示例商户24",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "游戏玩具"
+    },
+    {
+      "sampleId": "rb-0141",
+      "date": "2026-10-04",
+      "direction": "EXPENSE",
+      "amountCents": 2390,
+      "merchant": "示例商户25",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "运动健身",
+      "categoryL2": "运动器材"
+    },
+    {
+      "sampleId": "rb-0142",
+      "date": "2026-10-04",
+      "direction": "EXPENSE",
+      "amountCents": 990,
+      "merchant": "示例商户26",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "居住生活",
+      "categoryL2": "维修维护"
+    },
+    {
+      "sampleId": "rb-0143",
+      "date": "2026-10-07",
+      "direction": "EXPENSE",
+      "amountCents": 2990,
+      "merchant": "示例城市交通卡",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "人情往来",
+      "categoryL2": "礼物"
+    },
+    {
+      "sampleId": "rb-0144",
+      "date": "2026-10-07",
+      "direction": "INCOME",
+      "amountCents": 1,
+      "merchant": "中银基金管理有限公司",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "理财收益",
+      "categoryL2": "货币基金"
+    },
+    {
+      "sampleId": "rb-0145",
+      "date": "2026-10-12",
+      "direction": "EXPENSE",
+      "amountCents": 1999,
+      "merchant": "示例商户27",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "生活服务",
+      "categoryL2": "洗衣洗护"
+    },
+    {
+      "sampleId": "rb-0146",
+      "date": "2026-10-12",
+      "direction": "EXPENSE",
+      "amountCents": 836,
+      "merchant": "滴滴出行",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0147",
+      "date": "2026-10-15",
+      "direction": "EXPENSE",
+      "amountCents": 845,
+      "merchant": "滴滴出行",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0148",
+      "date": "2026-10-15",
+      "direction": "EXPENSE",
+      "amountCents": 60,
+      "merchant": "示例图文店",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "教育成长",
+      "categoryL2": "文具教具"
+    },
+    {
+      "sampleId": "rb-0149",
+      "date": "2026-10-16",
+      "direction": "INCOME",
+      "amountCents": 100,
+      "merchant": "奖励提现",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "其他进账",
+      "categoryL2": "返现奖励"
+    },
+    {
+      "sampleId": "rb-0150",
+      "date": "2026-10-19",
+      "direction": "INCOME",
+      "amountCents": 906424,
+      "merchant": "示例科技公司",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "职业收入",
+      "categoryL2": "工资收入"
+    },
+    {
+      "sampleId": "rb-0151",
+      "date": "2026-10-20",
+      "direction": "INCOME",
+      "amountCents": 4000,
+      "merchant": "示例个人卖家28",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0152",
+      "date": "2026-10-20",
+      "direction": "EXPENSE",
+      "amountCents": 3500,
+      "merchant": "",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "旅游",
+      "categoryL2": "景点门票"
+    },
+    {
+      "sampleId": "rb-0153",
+      "date": "2026-10-20",
+      "direction": "EXPENSE",
+      "amountCents": 500,
+      "merchant": "示例商户29",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "公交地铁"
+    },
+    {
+      "sampleId": "rb-0154",
+      "date": "2026-10-21",
+      "direction": "EXPENSE",
+      "amountCents": 12429,
+      "merchant": "京东",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "医疗健康",
+      "categoryL2": "营养保健"
+    },
+    {
+      "sampleId": "rb-0155",
+      "date": "2026-10-21",
+      "direction": "EXPENSE",
+      "amountCents": 1438,
+      "merchant": "京东外卖",
+      "account": "京东钱包-建设银行储蓄卡(3003)",
+      "channel": "京东钱包",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0156",
+      "date": "2026-10-22",
+      "direction": "EXPENSE",
+      "amountCents": 1618,
+      "merchant": "京东外卖",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0157",
+      "date": "2026-10-22",
+      "direction": "INCOME",
+      "amountCents": 128,
+      "merchant": "示例轻食店",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0158",
+      "date": "2026-10-25",
+      "direction": "EXPENSE",
+      "amountCents": 1,
+      "merchant": "腾讯公益慈善基金会",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "其他支出",
+      "categoryL2": "公益捐赠"
+    },
+    {
+      "sampleId": "rb-0159",
+      "date": "2026-10-28",
+      "direction": "EXPENSE",
+      "amountCents": 17479,
+      "merchant": "京东平台商户",
+      "account": "京东钱包-建设银行储蓄卡(3003)",
+      "channel": "京东钱包",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "服饰鞋包"
+    },
+    {
+      "sampleId": "rb-0160",
+      "date": "2026-10-29",
+      "direction": "INCOME",
+      "amountCents": 600000,
+      "merchant": "示例研究院",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "奖励补助",
+      "categoryL2": "奖助学金"
+    },
+    {
+      "sampleId": "rb-0161",
+      "date": "2026-10-29",
+      "direction": "EXPENSE",
+      "amountCents": 15267,
+      "merchant": "安踏官方旗舰店",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "服饰鞋包"
+    },
+    {
+      "sampleId": "rb-0162",
+      "date": "2026-10-29",
+      "direction": "EXPENSE",
+      "amountCents": 1000,
+      "merchant": "示例大学",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "通讯数码",
+      "categoryL2": "网费"
+    },
+    {
+      "sampleId": "rb-0163",
+      "date": "2026-10-30",
+      "direction": "EXPENSE",
+      "amountCents": 11900,
+      "merchant": "中国铁路12306技术中心",
+      "account": "支付宝-建设银行储蓄卡(3003)",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "火车"
+    },
+    {
+      "sampleId": "rb-0164",
+      "date": "2026-10-30",
+      "direction": "EXPENSE",
+      "amountCents": 3788,
+      "merchant": "京东平台商户",
+      "account": "京东钱包-建设银行储蓄卡(3003)",
+      "channel": "京东钱包",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饮品"
+    },
+    {
+      "sampleId": "rb-0165",
+      "date": "2026-11-01",
+      "direction": "EXPENSE",
+      "amountCents": 2100,
+      "merchant": "示例商户30",
+      "account": "支付宝-建设银行储蓄卡(3003)",
+      "channel": "支付宝",
+      "categoryL1": "旅游",
+      "categoryL2": "景点门票"
+    },
+    {
+      "sampleId": "rb-0166",
+      "date": "2026-11-01",
+      "direction": "EXPENSE",
+      "amountCents": 2000,
+      "merchant": "示例景区",
+      "account": "支付宝-建设银行储蓄卡(3003)",
+      "channel": "支付宝",
+      "categoryL1": "旅游",
+      "categoryL2": "景点门票"
+    },
+    {
+      "sampleId": "rb-0167",
+      "date": "2026-11-01",
+      "direction": "EXPENSE",
+      "amountCents": 321,
+      "merchant": "",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0168",
+      "date": "2026-11-01",
+      "direction": "EXPENSE",
+      "amountCents": 1,
+      "merchant": "腾讯公益慈善基金会",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "其他支出",
+      "categoryL2": "公益捐赠"
+    },
+    {
+      "sampleId": "rb-0169",
+      "date": "2026-11-02",
+      "direction": "EXPENSE",
+      "amountCents": 200000,
+      "merchant": "示例在线课程",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "其他支出",
+      "categoryL2": "罚款赔偿"
+    },
+    {
+      "sampleId": "rb-0170",
+      "date": "2026-11-02",
+      "direction": "EXPENSE",
+      "amountCents": 1102,
+      "merchant": "京东外卖",
+      "account": "京东钱包-招商银行储蓄卡(4004)",
+      "channel": "京东钱包",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0171",
+      "date": "2026-11-03",
+      "direction": "EXPENSE",
+      "amountCents": 16105,
+      "merchant": "示例商户31",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "服饰鞋包"
+    },
+    {
+      "sampleId": "rb-0172",
+      "date": "2026-11-03",
+      "direction": "EXPENSE",
+      "amountCents": 4300,
+      "merchant": "",
+      "account": "微信支付-农业银行储蓄卡(1001)",
+      "channel": "微信支付",
+      "categoryL1": "医疗健康",
+      "categoryL2": "牙科眼科"
+    },
+    {
+      "sampleId": "rb-0173",
+      "date": "2026-11-03",
+      "direction": "EXPENSE",
+      "amountCents": 2500,
+      "merchant": "示例口腔诊所",
+      "account": "微信支付-农业银行储蓄卡(1001)",
+      "channel": "微信支付",
+      "categoryL1": "服饰美妆",
+      "categoryL2": "美妆个护"
+    },
+    {
+      "sampleId": "rb-0174",
+      "date": "2026-11-03",
+      "direction": "EXPENSE",
+      "amountCents": 1428,
+      "merchant": "京东外卖",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0175",
+      "date": "2026-11-04",
+      "direction": "EXPENSE",
+      "amountCents": 1528,
+      "merchant": "京东外卖",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0176",
+      "date": "2026-11-04",
+      "direction": "INCOME",
+      "amountCents": 1,
+      "merchant": "中银基金管理有限公司",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "理财收益",
+      "categoryL2": "货币基金"
+    },
+    {
+      "sampleId": "rb-0177",
+      "date": "2026-11-05",
+      "direction": "EXPENSE",
+      "amountCents": 500,
+      "merchant": "示例阅读平台",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "影音会员"
+    },
+    {
+      "sampleId": "rb-0178",
+      "date": "2026-11-07",
+      "direction": "EXPENSE",
+      "amountCents": 3100,
+      "merchant": "京东物流",
+      "account": "微信支付-农业银行储蓄卡(1001)",
+      "channel": "微信支付",
+      "categoryL1": "生活服务",
+      "categoryL2": "快递便民"
+    },
+    {
+      "sampleId": "rb-0179",
+      "date": "2026-11-07",
+      "direction": "EXPENSE",
+      "amountCents": 500,
+      "merchant": "示例大学",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "运动健身",
+      "categoryL2": "运动课程场地"
+    },
+    {
+      "sampleId": "rb-0180",
+      "date": "2026-11-07",
+      "direction": "INCOME",
+      "amountCents": 300,
+      "merchant": "示例商户32",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "零食"
+    },
+    {
+      "sampleId": "rb-0181",
+      "date": "2026-11-07",
+      "direction": "INCOME",
+      "amountCents": 38,
+      "merchant": "示例商户8",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "游戏玩具"
+    },
+    {
+      "sampleId": "rb-0182",
+      "date": "2026-11-08",
+      "direction": "EXPENSE",
+      "amountCents": 1880,
+      "merchant": "",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "生活服务",
+      "categoryL2": "美容美发"
+    },
+    {
+      "sampleId": "rb-0183",
+      "date": "2026-11-08",
+      "direction": "EXPENSE",
+      "amountCents": 50,
+      "merchant": "",
+      "account": "支付宝-余额",
+      "channel": "支付宝",
+      "categoryL1": "日用购物",
+      "categoryL2": "日用百货"
+    },
+    {
+      "sampleId": "rb-0184",
+      "date": "2026-11-11",
+      "direction": "EXPENSE",
+      "amountCents": 5000,
+      "merchant": "示例商户33",
+      "account": "微信支付-农业银行储蓄卡(1001)",
+      "channel": "微信支付",
+      "categoryL1": "居住生活",
+      "categoryL2": "水电燃气"
+    },
+    {
+      "sampleId": "rb-0185",
+      "date": "2026-11-11",
+      "direction": "EXPENSE",
+      "amountCents": 1990,
+      "merchant": "中广电移动网络有限公司",
+      "account": "支付宝-建设银行储蓄卡(3003)",
+      "channel": "支付宝",
+      "categoryL1": "通讯数码",
+      "categoryL2": "话费"
+    },
+    {
+      "sampleId": "rb-0186",
+      "date": "2026-11-11",
+      "direction": "EXPENSE",
+      "amountCents": 1863,
+      "merchant": "中国移动",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "通讯数码",
+      "categoryL2": "话费"
+    },
+    {
+      "sampleId": "rb-0187",
+      "date": "2026-11-14",
+      "direction": "EXPENSE",
+      "amountCents": 874,
+      "merchant": "花小猪平台商户",
+      "account": "支付宝-建设银行储蓄卡(3003)",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0188",
+      "date": "2026-11-18",
+      "direction": "EXPENSE",
+      "amountCents": 4290,
+      "merchant": "示例校医院",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "医疗健康",
+      "categoryL2": "牙科眼科"
+    },
+    {
+      "sampleId": "rb-0189",
+      "date": "2026-11-19",
+      "direction": "EXPENSE",
+      "amountCents": 1000,
+      "merchant": "示例AI服务",
+      "account": "支付宝-农业银行储蓄卡(1001)",
+      "channel": "支付宝",
+      "categoryL1": "通讯数码",
+      "categoryL2": "AI工具"
+    },
+    {
+      "sampleId": "rb-0190",
+      "date": "2026-11-20",
+      "direction": "EXPENSE",
+      "amountCents": 100,
+      "merchant": "示例软件公司",
+      "account": "支付宝-余额宝",
+      "channel": "支付宝",
+      "categoryL1": "运动健身",
+      "categoryL2": "健身会员"
+    },
+    {
+      "sampleId": "rb-0191",
+      "date": "2026-11-21",
+      "direction": "EXPENSE",
+      "amountCents": 1560,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-农业银行储蓄卡(1001)",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0192",
+      "date": "2026-11-26",
+      "direction": "INCOME",
+      "amountCents": 188,
+      "merchant": "示例商户34",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "其他进账",
+      "categoryL2": "返现奖励"
+    },
+    {
+      "sampleId": "rb-0193",
+      "date": "2026-11-27",
+      "direction": "INCOME",
+      "amountCents": 60000,
+      "merchant": "示例研究院",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "奖励补助",
+      "categoryL2": "奖助学金"
+    },
+    {
+      "sampleId": "rb-0194",
+      "date": "2026-11-27",
+      "direction": "EXPENSE",
+      "amountCents": 20000,
+      "merchant": "示例商户35",
+      "account": "微信支付-农业银行储蓄卡(1001)",
+      "channel": "微信支付",
+      "categoryL1": "人情往来",
+      "categoryL2": "礼金红包"
+    },
+    {
+      "sampleId": "rb-0195",
+      "date": "2026-11-27",
+      "direction": "EXPENSE",
+      "amountCents": 1647,
+      "merchant": "",
+      "account": "支付宝-农业银行储蓄卡(1001)",
+      "channel": "支付宝",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "聚会娱乐"
+    },
+    {
+      "sampleId": "rb-0196",
+      "date": "2026-11-27",
+      "direction": "EXPENSE",
+      "amountCents": 790,
+      "merchant": "淘宝闪购",
+      "account": "支付宝-农业银行储蓄卡(1001)",
+      "channel": "支付宝",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0197",
+      "date": "2026-11-27",
+      "direction": "EXPENSE",
+      "amountCents": 700,
+      "merchant": "高德打车",
+      "account": "支付宝-农业银行储蓄卡(1001)",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0198",
+      "date": "2026-11-28",
+      "direction": "INCOME",
+      "amountCents": 50000,
+      "merchant": "示例学习平台",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0199",
+      "date": "2026-11-28",
+      "direction": "EXPENSE",
+      "amountCents": 1604,
+      "merchant": "高德打车",
+      "account": "支付宝-农业银行储蓄卡(1001)",
+      "channel": "支付宝",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0200",
+      "date": "2026-11-30",
+      "direction": "EXPENSE",
+      "amountCents": 5060,
+      "merchant": "京东平台商户",
+      "account": "京东钱包-农业银行储蓄卡(1001)",
+      "channel": "京东钱包",
+      "categoryL1": "日用购物",
+      "categoryL2": "日用百货"
+    },
+    {
+      "sampleId": "rb-0201",
+      "date": "2026-12-01",
+      "direction": "EXPENSE",
+      "amountCents": 2590,
+      "merchant": "",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0202",
+      "date": "2026-12-02",
+      "direction": "EXCLUDED",
+      "amountCents": 79900,
+      "merchant": "",
+      "account": "京东钱包-邮储银行储蓄卡(5005)",
+      "channel": "京东钱包",
+      "categoryL1": "资金划转",
+      "categoryL2": "储值卡充值"
+    },
+    {
+      "sampleId": "rb-0203",
+      "date": "2026-12-02",
+      "direction": "INCOME",
+      "amountCents": 50000,
+      "merchant": "",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0204",
+      "date": "2026-12-02",
+      "direction": "INCOME",
+      "amountCents": 27000,
+      "merchant": "",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0205",
+      "date": "2026-12-02",
+      "direction": "EXPENSE",
+      "amountCents": 5200,
+      "merchant": "示例商户36",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "人情往来",
+      "categoryL2": "礼物"
+    },
+    {
+      "sampleId": "rb-0206",
+      "date": "2026-12-02",
+      "direction": "EXCLUDED",
+      "amountCents": 2000,
+      "merchant": "",
+      "account": "储值卡-京东超市卡",
+      "channel": "储值卡",
+      "categoryL1": "资金划转",
+      "categoryL2": "储值卡充值"
+    },
+    {
+      "sampleId": "rb-0207",
+      "date": "2026-12-03",
+      "direction": "INCOME",
+      "amountCents": 6600,
+      "merchant": "",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0208",
+      "date": "2026-12-03",
+      "direction": "EXPENSE",
+      "amountCents": 4499,
+      "merchant": "",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "通讯数码",
+      "categoryL2": "话费"
+    },
+    {
+      "sampleId": "rb-0209",
+      "date": "2026-12-03",
+      "direction": "EXPENSE",
+      "amountCents": 154,
+      "merchant": "",
+      "account": "银联-建设银行储蓄卡(3003)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饮品"
+    },
+    {
+      "sampleId": "rb-0210",
+      "date": "2026-12-03",
+      "direction": "EXPENSE",
+      "amountCents": 50,
+      "merchant": "",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "金融保险",
+      "categoryL2": "手续费"
+    },
+    {
+      "sampleId": "rb-0211",
+      "date": "2026-12-03",
+      "direction": "EXPENSE",
+      "amountCents": 50,
+      "merchant": "",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "金融保险",
+      "categoryL2": "手续费"
+    },
+    {
+      "sampleId": "rb-0212",
+      "date": "2026-12-04",
+      "direction": "EXPENSE",
+      "amountCents": 588,
+      "merchant": "夸克",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "影音会员"
+    },
+    {
+      "sampleId": "rb-0213",
+      "date": "2026-12-05",
+      "direction": "EXPENSE",
+      "amountCents": 918,
+      "merchant": "",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0214",
+      "date": "2026-12-06",
+      "direction": "INCOME",
+      "amountCents": 500,
+      "merchant": "",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "其他进账",
+      "categoryL2": "闲置二手"
+    },
+    {
+      "sampleId": "rb-0215",
+      "date": "2026-12-07",
+      "direction": "EXPENSE",
+      "amountCents": 11300,
+      "merchant": "闲鱼",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "影音会员"
+    },
+    {
+      "sampleId": "rb-0216",
+      "date": "2026-12-07",
+      "direction": "EXPENSE",
+      "amountCents": 2488,
+      "merchant": "",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0217",
+      "date": "2026-12-07",
+      "direction": "EXPENSE",
+      "amountCents": 10,
+      "merchant": "支付宝",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "其他支出",
+      "categoryL2": "其他杂项"
+    },
+    {
+      "sampleId": "rb-0218",
+      "date": "2026-12-08",
+      "direction": "EXPENSE",
+      "amountCents": 23488,
+      "merchant": "",
+      "account": "支付宝-花呗",
+      "channel": "支付宝",
+      "categoryL1": "休闲娱乐",
+      "categoryL2": "游戏玩具"
+    },
+    {
+      "sampleId": "rb-0219",
+      "date": "2026-12-08",
+      "direction": "EXPENSE",
+      "amountCents": 5367,
+      "merchant": "OpenCode",
+      "account": "银联-工商银行储蓄卡(2002)",
+      "channel": "银联",
+      "categoryL1": "通讯数码",
+      "categoryL2": "AI工具"
+    },
+    {
+      "sampleId": "rb-0220",
+      "date": "2026-12-09",
+      "direction": "EXPENSE",
+      "amountCents": 5000,
+      "merchant": "",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "居住生活",
+      "categoryL2": "水电燃气"
+    },
+    {
+      "sampleId": "rb-0221",
+      "date": "2026-12-09",
+      "direction": "EXPENSE",
+      "amountCents": 998,
+      "merchant": "多多买菜",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "日用购物",
+      "categoryL2": "日用百货"
+    },
+    {
+      "sampleId": "rb-0222",
+      "date": "2026-12-10",
+      "direction": "EXPENSE",
+      "amountCents": 740,
+      "merchant": "京东外卖",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "外卖"
+    },
+    {
+      "sampleId": "rb-0223",
+      "date": "2026-12-12",
+      "direction": "EXPENSE",
+      "amountCents": 790,
+      "merchant": "淘宝闪购",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "通讯数码",
+      "categoryL2": "数码产品"
+    },
+    {
+      "sampleId": "rb-0224",
+      "date": "2026-12-12",
+      "direction": "EXPENSE",
+      "amountCents": 241,
+      "merchant": "淘宝闪购",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "做饭食材"
+    },
+    {
+      "sampleId": "rb-0225",
+      "date": "2026-12-12",
+      "direction": "EXPENSE",
+      "amountCents": 10,
+      "merchant": "",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "教育成长",
+      "categoryL2": "文具教具"
+    },
+    {
+      "sampleId": "rb-0226",
+      "date": "2026-12-13",
+      "direction": "EXPENSE",
+      "amountCents": 100,
+      "merchant": "",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "教育成长",
+      "categoryL2": "文具教具"
+    },
+    {
+      "sampleId": "rb-0227",
+      "date": "2026-12-14",
+      "direction": "EXPENSE",
+      "amountCents": 1296,
+      "merchant": "",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "生活服务",
+      "categoryL2": "快递便民"
+    },
+    {
+      "sampleId": "rb-0228",
+      "date": "2026-12-14",
+      "direction": "EXPENSE",
+      "amountCents": 1264,
+      "merchant": "",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0229",
+      "date": "2026-12-14",
+      "direction": "EXPENSE",
+      "amountCents": 300,
+      "merchant": "",
+      "account": "银联-农业银行储蓄卡(1001)",
+      "channel": "银联",
+      "categoryL1": "交通出行",
+      "categoryL2": "停车路桥"
+    },
+    {
+      "sampleId": "rb-0230",
+      "date": "2026-12-15",
+      "direction": "EXPENSE",
+      "amountCents": 2015,
+      "merchant": "Google",
+      "account": "支付宝-工商银行储蓄卡(2002)",
+      "channel": "支付宝",
+      "categoryL1": "通讯数码",
+      "categoryL2": "AI工具"
+    },
+    {
+      "sampleId": "rb-0231",
+      "date": "2026-12-17",
+      "direction": "INCOME",
+      "amountCents": 27000,
+      "merchant": "",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "职业收入",
+      "categoryL2": "副业兼职"
+    },
+    {
+      "sampleId": "rb-0232",
+      "date": "2026-12-18",
+      "direction": "INCOME",
+      "amountCents": 5000,
+      "merchant": "示例商户36",
+      "account": "微信支付-零钱",
+      "channel": "微信支付",
+      "categoryL1": "亲友给予",
+      "categoryL2": "红包礼金"
+    },
+    {
+      "sampleId": "rb-0233",
+      "date": "2026-12-18",
+      "direction": "EXPENSE",
+      "amountCents": 850,
+      "merchant": "",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "通讯数码",
+      "categoryL2": "软件服务"
+    },
+    {
+      "sampleId": "rb-0234",
+      "date": "2026-12-18",
+      "direction": "EXPENSE",
+      "amountCents": 1,
+      "merchant": "",
+      "account": "支付宝-工商银行储蓄卡(2002)",
+      "channel": "支付宝",
+      "categoryL1": "居住生活",
+      "categoryL2": "水电燃气"
+    },
+    {
+      "sampleId": "rb-0235",
+      "date": "2026-12-19",
+      "direction": "EXPENSE",
+      "amountCents": 716,
+      "merchant": "示例商户37",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "交通出行",
+      "categoryL2": "打车"
+    },
+    {
+      "sampleId": "rb-0236",
+      "date": "2026-12-22",
+      "direction": "EXPENSE",
+      "amountCents": 18678,
+      "merchant": "示例校医院",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "医疗健康",
+      "categoryL2": "看病诊疗"
+    },
+    {
+      "sampleId": "rb-0237",
+      "date": "2026-12-22",
+      "direction": "EXPENSE",
+      "amountCents": 2100,
+      "merchant": "示例商户38",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "餐饮食品",
+      "categoryL2": "饭店"
+    },
+    {
+      "sampleId": "rb-0238",
+      "date": "2026-12-22",
+      "direction": "EXPENSE",
+      "amountCents": 600,
+      "merchant": "示例校医院",
+      "account": "微信支付-零钱通",
+      "channel": "微信支付",
+      "categoryL1": "医疗健康",
+      "categoryL2": "看病诊疗"
+    },
+    {
+      "sampleId": "rb-0239",
+      "date": "2026-12-23",
+      "direction": "EXPENSE",
+      "amountCents": 290,
+      "merchant": "京东",
+      "account": "银联-邮储银行储蓄卡(5005)",
+      "channel": "银联",
+      "categoryL1": "日用购物",
+      "categoryL2": "购物会员"
+    },
+    {
+      "sampleId": "rb-0240",
+      "date": "2026-12-24",
+      "direction": "EXPENSE",
+      "amountCents": 6100,
+      "merchant": "ChatGPT",
+      "account": "微信支付-农业银行储蓄卡(1001)",
+      "channel": "微信支付",
+      "categoryL1": "通讯数码",
+      "categoryL2": "AI工具"
+    }
+  ]
+}

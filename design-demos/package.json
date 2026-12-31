@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "node tools/build_v7.mjs",
+    "test": "node tools/build_v7.mjs --check && node tools/build_android_motifs.mjs --check && node tools/verify_v7.mjs"
+  },
+  "devDependencies": {
+    "@babel/standalone": "7.29.0",
+    "playwright-core": "1.66.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

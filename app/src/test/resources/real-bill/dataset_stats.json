@@ -1,0 +1,1062 @@
+{
+  "fixtureVersion": 1,
+  "sourceFile": "synthetic_bill_corpus.xlsx",
+  "sourceSha256": "988db92f5b360b764a342ea42e77d98449ed0c38ce56447fe1ccfe96ce48d266",
+  "rowCount": 14563,
+  "columns": [
+    {
+      "name": "ID",
+      "filled": 14563,
+      "types": {
+        "int": 14563
+      },
+      "distinct": 14563
+    },
+    {
+      "name": "交易时间",
+      "filled": 14563,
+      "types": {
+        "str": 14563
+      },
+      "distinct": 14062
+    },
+    {
+      "name": "方向",
+      "filled": 14563,
+      "types": {
+        "str": 14563
+      },
+      "distinct": 3
+    },
+    {
+      "name": "金额",
+      "filled": 14563,
+      "types": {
+        "float": 8716,
+        "int": 5847
+      },
+      "distinct": 2537
+    },
+    {
+      "name": "交易对方",
+      "filled": 13236,
+      "types": {
+        "str": 13236
+      }
+    },
+    {
+      "name": "支付方式/账户",
+      "filled": 14563,
+      "types": {
+        "str": 14563
+      },
+      "distinct": 63
+    },
+    {
+      "name": "一级分类",
+      "filled": 14563,
+      "types": {
+        "str": 14563
+      },
+      "distinct": 22
+    },
+    {
+      "name": "二级分类",
+      "filled": 14563,
+      "types": {
+        "str": 14563
+      },
+      "distinct": 83
+    },
+    {
+      "name": "关联人",
+      "filled": 1006,
+      "types": {
+        "str": 1006
+      }
+    },
+    {
+      "name": "关联人_层级",
+      "filled": 1006,
+      "types": {
+        "str": 1006
+      },
+      "distinct": 45
+    },
+    {
+      "name": "账本",
+      "filled": 14563,
+      "types": {
+        "str": 14563
+      }
+    },
+    {
+      "name": "备注",
+      "filled": 14550,
+      "types": {
+        "str": 14550
+      }
+    }
+  ],
+  "date": {
+    "min": "2018-07-22 08:41:10",
+    "max": "2026-12-24 17:34:00",
+    "formats": {
+      "yyyy-MM-dd HH:mm:ss": 14563
+    },
+    "yearCounts": {
+      "2018": 105,
+      "2019": 222,
+      "2020": 840,
+      "2021": 1398,
+      "2022": 1246,
+      "2023": 1968,
+      "2024": 3149,
+      "2025": 3238,
+      "2026": 2397
+    }
+  },
+  "directions": {
+    "支出": {
+      "count": 11755,
+      "amountCents": 49668805
+    },
+    "收入": {
+      "count": 2806,
+      "amountCents": 48435316
+    },
+    "不计收支": {
+      "count": 2,
+      "amountCents": 81900
+    }
+  },
+  "amount": {
+    "minCents": 1,
+    "maxCents": 1300000,
+    "totalCents": 98186021,
+    "zeroCount": 0,
+    "negativeCount": 0,
+    "integerCount": 5847,
+    "moreThanTwoDecimalsCount": 0,
+    "buckets": {
+      "le5": 6682,
+      "le20": 3567,
+      "le100": 3073,
+      "le500": 899,
+      "le1000": 176,
+      "gt1000": 166
+    }
+  },
+  "fields": {
+    "merchant": {
+      "filled": 13236,
+      "distinct": 3194
+    },
+    "account": {
+      "filled": 14563,
+      "distinct": 63,
+      "channels": {
+        "微信支付": 7337,
+        "支付宝": 6289,
+        "银联": 447,
+        "京东钱包": 276,
+        "美团钱包": 123,
+        "抖音钱包": 51,
+        "现金": 20,
+        "多多钱包": 14,
+        "储值卡": 6
+      }
+    },
+    "category": {
+      "l1Distinct": 22,
+      "l2Distinct": 83
+    },
+    "person": {
+      "filled": 1006,
+      "distinct": 45
+    },
+    "ledger": {
+      "filled": 14563,
+      "distinct": 40
+    },
+    "note": {
+      "filled": 14550,
+      "distinct": 6867,
+      "minLength": 1,
+      "maxLength": 424,
+      "avgLength": 18.31,
+      "keywords": {
+        "充值": 269,
+        "利息": 51,
+        "基金": 2,
+        "工资": 6,
+        "报销": 4,
+        "押金": 4,
+        "提现": 111,
+        "收入": 21,
+        "理财": 1,
+        "红包": 530,
+        "转账": 707,
+        "还款": 13,
+        "退款": 100
+      }
+    }
+  },
+  "yearly": {
+    "2018": {
+      "count": 105,
+      "EXPENSE": 707894,
+      "INCOME": 650551,
+      "EXCLUDED": 0
+    },
+    "2019": {
+      "count": 222,
+      "EXPENSE": 1130144,
+      "INCOME": 842974,
+      "EXCLUDED": 0
+    },
+    "2020": {
+      "count": 840,
+      "EXPENSE": 4188365,
+      "INCOME": 4023548,
+      "EXCLUDED": 0
+    },
+    "2021": {
+      "count": 1398,
+      "EXPENSE": 4476848,
+      "INCOME": 4636020,
+      "EXCLUDED": 0
+    },
+    "2022": {
+      "count": 1246,
+      "EXPENSE": 4933376,
+      "INCOME": 4660249,
+      "EXCLUDED": 0
+    },
+    "2023": {
+      "count": 1968,
+      "EXPENSE": 4710624,
+      "INCOME": 5571837,
+      "EXCLUDED": 0
+    },
+    "2024": {
+      "count": 3149,
+      "EXPENSE": 8465862,
+      "INCOME": 7648357,
+      "EXCLUDED": 0
+    },
+    "2025": {
+      "count": 3238,
+      "EXPENSE": 10149323,
+      "INCOME": 10763102,
+      "EXCLUDED": 0
+    },
+    "2026": {
+      "count": 2397,
+      "EXPENSE": 10906369,
+      "INCOME": 9638678,
+      "EXCLUDED": 81900
+    }
+  },
+  "monthly": {
+    "2018-07": {
+      "count": 48,
+      "EXPENSE": 399465,
+      "INCOME": 400000,
+      "EXCLUDED": 0
+    },
+    "2018-08": {
+      "count": 18,
+      "EXPENSE": 203490,
+      "INCOME": 29350,
+      "EXCLUDED": 0
+    },
+    "2018-09": {
+      "count": 10,
+      "EXPENSE": 13040,
+      "INCOME": 11300,
+      "EXCLUDED": 0
+    },
+    "2018-10": {
+      "count": 9,
+      "EXPENSE": 4500,
+      "INCOME": 1101,
+      "EXCLUDED": 0
+    },
+    "2018-12": {
+      "count": 20,
+      "EXPENSE": 87399,
+      "INCOME": 208800,
+      "EXCLUDED": 0
+    },
+    "2019-01": {
+      "count": 23,
+      "EXPENSE": 172857,
+      "INCOME": 65166,
+      "EXCLUDED": 0
+    },
+    "2019-02": {
+      "count": 24,
+      "EXPENSE": 156997,
+      "INCOME": 150959,
+      "EXCLUDED": 0
+    },
+    "2019-03": {
+      "count": 18,
+      "EXPENSE": 30020,
+      "INCOME": 32614,
+      "EXCLUDED": 0
+    },
+    "2019-04": {
+      "count": 18,
+      "EXPENSE": 32674,
+      "INCOME": 15000,
+      "EXCLUDED": 0
+    },
+    "2019-05": {
+      "count": 12,
+      "EXPENSE": 23880,
+      "INCOME": 26000,
+      "EXCLUDED": 0
+    },
+    "2019-06": {
+      "count": 3,
+      "EXPENSE": 9944,
+      "INCOME": 0,
+      "EXCLUDED": 0
+    },
+    "2019-07": {
+      "count": 18,
+      "EXPENSE": 73954,
+      "INCOME": 25000,
+      "EXCLUDED": 0
+    },
+    "2019-08": {
+      "count": 12,
+      "EXPENSE": 211185,
+      "INCOME": 200100,
+      "EXCLUDED": 0
+    },
+    "2019-09": {
+      "count": 14,
+      "EXPENSE": 32340,
+      "INCOME": 28000,
+      "EXCLUDED": 0
+    },
+    "2019-10": {
+      "count": 14,
+      "EXPENSE": 83590,
+      "INCOME": 40000,
+      "EXCLUDED": 0
+    },
+    "2019-11": {
+      "count": 41,
+      "EXPENSE": 100832,
+      "INCOME": 44200,
+      "EXCLUDED": 0
+    },
+    "2019-12": {
+      "count": 25,
+      "EXPENSE": 201871,
+      "INCOME": 215935,
+      "EXCLUDED": 0
+    },
+    "2020-01": {
+      "count": 65,
+      "EXPENSE": 120778,
+      "INCOME": 182687,
+      "EXCLUDED": 0
+    },
+    "2020-02": {
+      "count": 13,
+      "EXPENSE": 226467,
+      "INCOME": 180016,
+      "EXCLUDED": 0
+    },
+    "2020-03": {
+      "count": 41,
+      "EXPENSE": 78325,
+      "INCOME": 80,
+      "EXCLUDED": 0
+    },
+    "2020-04": {
+      "count": 22,
+      "EXPENSE": 100083,
+      "INCOME": 230008,
+      "EXCLUDED": 0
+    },
+    "2020-05": {
+      "count": 34,
+      "EXPENSE": 86465,
+      "INCOME": 4033,
+      "EXCLUDED": 0
+    },
+    "2020-06": {
+      "count": 28,
+      "EXPENSE": 26770,
+      "INCOME": 22,
+      "EXCLUDED": 0
+    },
+    "2020-07": {
+      "count": 82,
+      "EXPENSE": 499991,
+      "INCOME": 311891,
+      "EXCLUDED": 0
+    },
+    "2020-08": {
+      "count": 126,
+      "EXPENSE": 1092347,
+      "INCOME": 2166537,
+      "EXCLUDED": 0
+    },
+    "2020-09": {
+      "count": 174,
+      "EXPENSE": 759340,
+      "INCOME": 430711,
+      "EXCLUDED": 0
+    },
+    "2020-10": {
+      "count": 113,
+      "EXPENSE": 781699,
+      "INCOME": 254216,
+      "EXCLUDED": 0
+    },
+    "2020-11": {
+      "count": 59,
+      "EXPENSE": 244919,
+      "INCOME": 154376,
+      "EXCLUDED": 0
+    },
+    "2020-12": {
+      "count": 83,
+      "EXPENSE": 171181,
+      "INCOME": 108971,
+      "EXCLUDED": 0
+    },
+    "2021-01": {
+      "count": 86,
+      "EXPENSE": 288157,
+      "INCOME": 200370,
+      "EXCLUDED": 0
+    },
+    "2021-02": {
+      "count": 76,
+      "EXPENSE": 154788,
+      "INCOME": 253038,
+      "EXCLUDED": 0
+    },
+    "2021-03": {
+      "count": 103,
+      "EXPENSE": 245634,
+      "INCOME": 128603,
+      "EXCLUDED": 0
+    },
+    "2021-04": {
+      "count": 84,
+      "EXPENSE": 184228,
+      "INCOME": 433800,
+      "EXCLUDED": 0
+    },
+    "2021-05": {
+      "count": 141,
+      "EXPENSE": 821241,
+      "INCOME": 843941,
+      "EXCLUDED": 0
+    },
+    "2021-06": {
+      "count": 89,
+      "EXPENSE": 297312,
+      "INCOME": 208403,
+      "EXCLUDED": 0
+    },
+    "2021-07": {
+      "count": 140,
+      "EXPENSE": 415262,
+      "INCOME": 310558,
+      "EXCLUDED": 0
+    },
+    "2021-08": {
+      "count": 91,
+      "EXPENSE": 208197,
+      "INCOME": 628570,
+      "EXCLUDED": 0
+    },
+    "2021-09": {
+      "count": 208,
+      "EXPENSE": 853060,
+      "INCOME": 384279,
+      "EXCLUDED": 0
+    },
+    "2021-10": {
+      "count": 133,
+      "EXPENSE": 607451,
+      "INCOME": 515650,
+      "EXCLUDED": 0
+    },
+    "2021-11": {
+      "count": 108,
+      "EXPENSE": 139629,
+      "INCOME": 182900,
+      "EXCLUDED": 0
+    },
+    "2021-12": {
+      "count": 139,
+      "EXPENSE": 261889,
+      "INCOME": 545908,
+      "EXCLUDED": 0
+    },
+    "2022-01": {
+      "count": 71,
+      "EXPENSE": 385276,
+      "INCOME": 306119,
+      "EXCLUDED": 0
+    },
+    "2022-02": {
+      "count": 75,
+      "EXPENSE": 591904,
+      "INCOME": 671411,
+      "EXCLUDED": 0
+    },
+    "2022-03": {
+      "count": 85,
+      "EXPENSE": 206979,
+      "INCOME": 19082,
+      "EXCLUDED": 0
+    },
+    "2022-04": {
+      "count": 92,
+      "EXPENSE": 186333,
+      "INCOME": 211950,
+      "EXCLUDED": 0
+    },
+    "2022-05": {
+      "count": 170,
+      "EXPENSE": 542272,
+      "INCOME": 543598,
+      "EXCLUDED": 0
+    },
+    "2022-06": {
+      "count": 158,
+      "EXPENSE": 227735,
+      "INCOME": 213795,
+      "EXCLUDED": 0
+    },
+    "2022-07": {
+      "count": 82,
+      "EXPENSE": 429277,
+      "INCOME": 510024,
+      "EXCLUDED": 0
+    },
+    "2022-08": {
+      "count": 129,
+      "EXPENSE": 741597,
+      "INCOME": 787031,
+      "EXCLUDED": 0
+    },
+    "2022-09": {
+      "count": 104,
+      "EXPENSE": 332735,
+      "INCOME": 288591,
+      "EXCLUDED": 0
+    },
+    "2022-10": {
+      "count": 107,
+      "EXPENSE": 654688,
+      "INCOME": 692411,
+      "EXCLUDED": 0
+    },
+    "2022-11": {
+      "count": 98,
+      "EXPENSE": 176488,
+      "INCOME": 306955,
+      "EXCLUDED": 0
+    },
+    "2022-12": {
+      "count": 75,
+      "EXPENSE": 458092,
+      "INCOME": 109282,
+      "EXCLUDED": 0
+    },
+    "2023-01": {
+      "count": 78,
+      "EXPENSE": 219578,
+      "INCOME": 176624,
+      "EXCLUDED": 0
+    },
+    "2023-02": {
+      "count": 225,
+      "EXPENSE": 875105,
+      "INCOME": 1259104,
+      "EXCLUDED": 0
+    },
+    "2023-03": {
+      "count": 249,
+      "EXPENSE": 135916,
+      "INCOME": 21730,
+      "EXCLUDED": 0
+    },
+    "2023-04": {
+      "count": 194,
+      "EXPENSE": 481947,
+      "INCOME": 674950,
+      "EXCLUDED": 0
+    },
+    "2023-05": {
+      "count": 146,
+      "EXPENSE": 140522,
+      "INCOME": 420861,
+      "EXCLUDED": 0
+    },
+    "2023-06": {
+      "count": 193,
+      "EXPENSE": 621369,
+      "INCOME": 404908,
+      "EXCLUDED": 0
+    },
+    "2023-07": {
+      "count": 91,
+      "EXPENSE": 211156,
+      "INCOME": 216850,
+      "EXCLUDED": 0
+    },
+    "2023-08": {
+      "count": 153,
+      "EXPENSE": 801212,
+      "INCOME": 588500,
+      "EXCLUDED": 0
+    },
+    "2023-09": {
+      "count": 164,
+      "EXPENSE": 212359,
+      "INCOME": 416816,
+      "EXCLUDED": 0
+    },
+    "2023-10": {
+      "count": 127,
+      "EXPENSE": 367865,
+      "INCOME": 481967,
+      "EXCLUDED": 0
+    },
+    "2023-11": {
+      "count": 158,
+      "EXPENSE": 324200,
+      "INCOME": 397748,
+      "EXCLUDED": 0
+    },
+    "2023-12": {
+      "count": 190,
+      "EXPENSE": 319395,
+      "INCOME": 511779,
+      "EXCLUDED": 0
+    },
+    "2024-01": {
+      "count": 115,
+      "EXPENSE": 364996,
+      "INCOME": 79705,
+      "EXCLUDED": 0
+    },
+    "2024-02": {
+      "count": 133,
+      "EXPENSE": 444745,
+      "INCOME": 877697,
+      "EXCLUDED": 0
+    },
+    "2024-03": {
+      "count": 319,
+      "EXPENSE": 412938,
+      "INCOME": 269709,
+      "EXCLUDED": 0
+    },
+    "2024-04": {
+      "count": 310,
+      "EXPENSE": 326508,
+      "INCOME": 500814,
+      "EXCLUDED": 0
+    },
+    "2024-05": {
+      "count": 398,
+      "EXPENSE": 758218,
+      "INCOME": 360229,
+      "EXCLUDED": 0
+    },
+    "2024-06": {
+      "count": 362,
+      "EXPENSE": 488174,
+      "INCOME": 480625,
+      "EXCLUDED": 0
+    },
+    "2024-07": {
+      "count": 111,
+      "EXPENSE": 397582,
+      "INCOME": 470842,
+      "EXCLUDED": 0
+    },
+    "2024-08": {
+      "count": 237,
+      "EXPENSE": 1324878,
+      "INCOME": 1792542,
+      "EXCLUDED": 0
+    },
+    "2024-09": {
+      "count": 226,
+      "EXPENSE": 334657,
+      "INCOME": 426646,
+      "EXCLUDED": 0
+    },
+    "2024-10": {
+      "count": 285,
+      "EXPENSE": 1027975,
+      "INCOME": 991801,
+      "EXCLUDED": 0
+    },
+    "2024-11": {
+      "count": 326,
+      "EXPENSE": 1250303,
+      "INCOME": 494123,
+      "EXCLUDED": 0
+    },
+    "2024-12": {
+      "count": 327,
+      "EXPENSE": 1334888,
+      "INCOME": 903624,
+      "EXCLUDED": 0
+    },
+    "2025-01": {
+      "count": 367,
+      "EXPENSE": 897608,
+      "INCOME": 1211984,
+      "EXCLUDED": 0
+    },
+    "2025-02": {
+      "count": 345,
+      "EXPENSE": 1040014,
+      "INCOME": 1150847,
+      "EXCLUDED": 0
+    },
+    "2025-03": {
+      "count": 319,
+      "EXPENSE": 869025,
+      "INCOME": 531144,
+      "EXCLUDED": 0
+    },
+    "2025-04": {
+      "count": 197,
+      "EXPENSE": 316835,
+      "INCOME": 575148,
+      "EXCLUDED": 0
+    },
+    "2025-05": {
+      "count": 323,
+      "EXPENSE": 1029916,
+      "INCOME": 464178,
+      "EXCLUDED": 0
+    },
+    "2025-06": {
+      "count": 350,
+      "EXPENSE": 435451,
+      "INCOME": 668809,
+      "EXCLUDED": 0
+    },
+    "2025-07": {
+      "count": 240,
+      "EXPENSE": 902242,
+      "INCOME": 1244988,
+      "EXCLUDED": 0
+    },
+    "2025-08": {
+      "count": 221,
+      "EXPENSE": 1874611,
+      "INCOME": 1881302,
+      "EXCLUDED": 0
+    },
+    "2025-09": {
+      "count": 272,
+      "EXPENSE": 938782,
+      "INCOME": 742519,
+      "EXCLUDED": 0
+    },
+    "2025-10": {
+      "count": 204,
+      "EXPENSE": 928296,
+      "INCOME": 1119903,
+      "EXCLUDED": 0
+    },
+    "2025-11": {
+      "count": 216,
+      "EXPENSE": 580803,
+      "INCOME": 839073,
+      "EXCLUDED": 0
+    },
+    "2025-12": {
+      "count": 184,
+      "EXPENSE": 335740,
+      "INCOME": 333207,
+      "EXCLUDED": 0
+    },
+    "2026-01": {
+      "count": 188,
+      "EXPENSE": 836296,
+      "INCOME": 569726,
+      "EXCLUDED": 0
+    },
+    "2026-02": {
+      "count": 257,
+      "EXPENSE": 929994,
+      "INCOME": 1038945,
+      "EXCLUDED": 0
+    },
+    "2026-03": {
+      "count": 212,
+      "EXPENSE": 1067452,
+      "INCOME": 557128,
+      "EXCLUDED": 0
+    },
+    "2026-04": {
+      "count": 161,
+      "EXPENSE": 395525,
+      "INCOME": 150575,
+      "EXCLUDED": 0
+    },
+    "2026-05": {
+      "count": 250,
+      "EXPENSE": 1021709,
+      "INCOME": 634295,
+      "EXCLUDED": 0
+    },
+    "2026-06": {
+      "count": 229,
+      "EXPENSE": 1295004,
+      "INCOME": 1037385,
+      "EXCLUDED": 0
+    },
+    "2026-07": {
+      "count": 190,
+      "EXPENSE": 1111891,
+      "INCOME": 805900,
+      "EXCLUDED": 0
+    },
+    "2026-08": {
+      "count": 192,
+      "EXPENSE": 1458350,
+      "INCOME": 1409017,
+      "EXCLUDED": 0
+    },
+    "2026-09": {
+      "count": 178,
+      "EXPENSE": 494377,
+      "INCOME": 1636761,
+      "EXCLUDED": 0
+    },
+    "2026-10": {
+      "count": 234,
+      "EXPENSE": 744769,
+      "INCOME": 1570919,
+      "EXCLUDED": 0
+    },
+    "2026-11": {
+      "count": 205,
+      "EXPENSE": 1258190,
+      "INCOME": 111927,
+      "EXCLUDED": 0
+    },
+    "2026-12": {
+      "count": 101,
+      "EXPENSE": 292812,
+      "INCOME": 116100,
+      "EXCLUDED": 81900
+    }
+  },
+  "l1ByDirection": {
+    "EXPENSE": [
+      {
+        "name": "餐饮食品",
+        "count": 4548,
+        "amountCents": 9898267
+      },
+      {
+        "name": "交通出行",
+        "count": 1335,
+        "amountCents": 5254390
+      },
+      {
+        "name": "历史数据",
+        "count": 1233,
+        "amountCents": 7624716
+      },
+      {
+        "name": "其他支出",
+        "count": 1042,
+        "amountCents": 361443
+      },
+      {
+        "name": "教育成长",
+        "count": 639,
+        "amountCents": 7564398
+      },
+      {
+        "name": "日用购物",
+        "count": 521,
+        "amountCents": 1407610
+      },
+      {
+        "name": "生活服务",
+        "count": 421,
+        "amountCents": 438103
+      },
+      {
+        "name": "通讯数码",
+        "count": 418,
+        "amountCents": 4730954
+      },
+      {
+        "name": "休闲娱乐",
+        "count": 365,
+        "amountCents": 1142240
+      },
+      {
+        "name": "服饰美妆",
+        "count": 300,
+        "amountCents": 2471500
+      },
+      {
+        "name": "金融保险",
+        "count": 259,
+        "amountCents": 77598
+      },
+      {
+        "name": "医疗健康",
+        "count": 224,
+        "amountCents": 1310605
+      },
+      {
+        "name": "居住生活",
+        "count": 150,
+        "amountCents": 3643221
+      },
+      {
+        "name": "人情往来",
+        "count": 136,
+        "amountCents": 1980108
+      },
+      {
+        "name": "旅游",
+        "count": 104,
+        "amountCents": 1442163
+      },
+      {
+        "name": "运动健身",
+        "count": 54,
+        "amountCents": 243189
+      },
+      {
+        "name": "资金划转",
+        "count": 6,
+        "amountCents": 78300
+      }
+    ],
+    "INCOME": [
+      {
+        "name": "理财收益",
+        "count": 712,
+        "amountCents": 45764
+      },
+      {
+        "name": "其他进账",
+        "count": 704,
+        "amountCents": 1119039
+      },
+      {
+        "name": "历史数据",
+        "count": 501,
+        "amountCents": 2747250
+      },
+      {
+        "name": "职业收入",
+        "count": 364,
+        "amountCents": 10051755
+      },
+      {
+        "name": "亲友给予",
+        "count": 288,
+        "amountCents": 27400452
+      },
+      {
+        "name": "餐饮食品",
+        "count": 144,
+        "amountCents": 499066
+      },
+      {
+        "name": "奖励补助",
+        "count": 59,
+        "amountCents": 6410581
+      },
+      {
+        "name": "交通出行",
+        "count": 9,
+        "amountCents": 90432
+      },
+      {
+        "name": "教育成长",
+        "count": 7,
+        "amountCents": 22430
+      },
+      {
+        "name": "居住生活",
+        "count": 4,
+        "amountCents": 4451
+      },
+      {
+        "name": "通讯数码",
+        "count": 3,
+        "amountCents": 12985
+      },
+      {
+        "name": "医疗健康",
+        "count": 2,
+        "amountCents": 2200
+      },
+      {
+        "name": "日用购物",
+        "count": 2,
+        "amountCents": 535
+      },
+      {
+        "name": "资金划转",
+        "count": 2,
+        "amountCents": 20050
+      },
+      {
+        "name": "人情往来",
+        "count": 1,
+        "amountCents": 188
+      },
+      {
+        "name": "休闲娱乐",
+        "count": 1,
+        "amountCents": 38
+      },
+      {
+        "name": "服饰美妆",
+        "count": 1,
+        "amountCents": 5000
+      },
+      {
+        "name": "生活服务",
+        "count": 1,
+        "amountCents": 2000
+      },
+      {
+        "name": "金融保险",
+        "count": 1,
+        "amountCents": 1100
+      }
+    ],
+    "EXCLUDED": [
+      {
+        "name": "资金划转",
+        "count": 2,
+        "amountCents": 81900
+      }
+    ]
+  }
+}
