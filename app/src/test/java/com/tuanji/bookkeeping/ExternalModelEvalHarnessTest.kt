@@ -88,19 +88,19 @@ class ExternalModelEvalHarnessTest {
                             maxActive.updateAndGet { current -> maxOf(current, nowActive) }
                             try {
                                 if (response.delayMs > 0) Thread.sleep(response.delayMs)
-                                val wireBody = if (response.status in 200..299) openAiEnvelope(response.body) else response.body
-                                val responseBytes = wireBody.toByteArray(Charsets.UTF_8)
-                                val reason = if (response.status in 200..299) "OK" else "Error"
-                                val headers = "HTTP/1.1 ${response.status} $reason\r\n" +
-                                    "Content-Type: application/json\r\n" +
-                                    "Content-Length: ${responseBytes.size}\r\n" +
-                                    "Connection: close\r\n\r\n"
-                                s.getOutputStream().write(headers.toByteArray(Charsets.UTF_8))
-                                s.getOutputStream().write(responseBytes)
-                                s.getOutputStream().flush()
                             } finally {
                                 active.decrementAndGet()
                             }
+                            val wireBody = if (response.status in 200..299) openAiEnvelope(response.body) else response.body
+                            val responseBytes = wireBody.toByteArray(Charsets.UTF_8)
+                            val reason = if (response.status in 200..299) "OK" else "Error"
+                            val headers = "HTTP/1.1 ${response.status} $reason\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: ${responseBytes.size}\r\n" +
+                                "Connection: close\r\n\r\n"
+                            s.getOutputStream().write(headers.toByteArray(Charsets.UTF_8))
+                            s.getOutputStream().write(responseBytes)
+                            s.getOutputStream().flush()
                             check(requestLine.contains("POST"))
                         }
                     } catch (_: java.net.SocketException) {
