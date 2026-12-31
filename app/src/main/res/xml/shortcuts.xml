@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="quick_add" android:shortcutShortLabel="@string/shortcut_add">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.tuanji.bookkeeping"
+            android:targetClass="com.tuanji.bookkeeping.MainActivity">
+            <extra android:name="tuanji_launch_action" android:value="quick_add" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="quick_ai" android:shortcutShortLabel="@string/shortcut_ai">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.tuanji.bookkeeping"
+            android:targetClass="com.tuanji.bookkeeping.MainActivity">
+            <extra android:name="tuanji_launch_action" android:value="quick_ai" />
+        </intent>
+    </shortcut>
+</shortcuts>

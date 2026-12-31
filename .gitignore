@@ -1,0 +1,76 @@
+# Gradle / Android Studio / Kotlin
+.gradle/
+.kotlin/
+*.iml
+/.idea/
+/captures/
+.externalNativeBuild/
+.cxx/
+/local.properties
+
+# Build outputs
+/build/
+/app/build/
+/core/*/build/
+/engine/*/build/
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+*.log
+*.hprof
+/design-demos/node_modules/
+/design-demos/screenshots/v7/
+
+# Signing / packages (never commit release keys or bundled outputs)
+*.jks
+*.keystore
+sign.properties
+signing.properties
+key.properties
+keystore.properties
+*-signing.properties
+*-keystore.properties
+secrets.properties
+credentials.properties
+secrets/
+secret/
+credentials/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Agent acceptance receipts (generated per run)
+/acceptance.json
+/diff.patch
+
+# Credentials, private ledgers and device captures
+.env*
+!.env.example
+!.env.sample
+*.pem
+*.p12
+*.pfx
+*.key
+*.db
+*.db-*
+*.sqlite*
+*.wal
+*.shm
+*.tjbak
+*.xls
+*.xlsx
+*.csv
+*.ofx
+*.qif
+*.tar
+*.tar.*
+*.tgz
+snapshots/
+device-snapshots/
+device_snapshots/
+device-smoke/
+external-model-eval/
+eval-reports/
+reports/

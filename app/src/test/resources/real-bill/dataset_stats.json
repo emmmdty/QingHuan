@@ -1,0 +1,287 @@
+{
+  "amount": {
+    "buckets": {
+      "10^2 cents": 6,
+      "10^3 cents": 33,
+      "10^4 cents": 156,
+      "10^5 cents": 45
+    },
+    "integerCount": 62,
+    "maxCents": 731200,
+    "minCents": 321,
+    "moreThanTwoDecimalsCount": 0,
+    "negativeCount": 0,
+    "totalCents": 21058084,
+    "zeroCount": 0
+  },
+  "columns": [
+    {
+      "distinct": 240,
+      "filled": 240,
+      "name": "sampleId",
+      "types": {
+        "string": 240
+      }
+    },
+    {
+      "distinct": 91,
+      "filled": 240,
+      "name": "date",
+      "types": {
+        "string": 240
+      }
+    },
+    {
+      "distinct": 3,
+      "filled": 240,
+      "name": "direction",
+      "types": {
+        "string": 240
+      }
+    },
+    {
+      "distinct": 239,
+      "filled": 240,
+      "name": "amountCents",
+      "types": {
+        "integer": 240
+      }
+    },
+    {
+      "distinct": 36,
+      "filled": 231,
+      "name": "merchant",
+      "types": {
+        "string": 231
+      }
+    },
+    {
+      "distinct": 6,
+      "filled": 240,
+      "name": "account",
+      "types": {
+        "string": 240
+      }
+    },
+    {
+      "distinct": 6,
+      "filled": 240,
+      "name": "channel",
+      "types": {
+        "string": 240
+      }
+    },
+    {
+      "distinct": 19,
+      "filled": 240,
+      "name": "categoryL1",
+      "types": {
+        "string": 240
+      }
+    },
+    {
+      "distinct": 35,
+      "filled": 240,
+      "name": "categoryL2",
+      "types": {
+        "string": 240
+      }
+    }
+  ],
+  "date": {
+    "formats": {
+      "yyyy-MM-dd": 240
+    },
+    "max": "2025-03-18",
+    "min": "2023-06-01",
+    "yearCounts": {
+      "2023": 34,
+      "2024": 69,
+      "2025": 137
+    }
+  },
+  "directions": {
+    "不计收支": {
+      "amountCents": 3941637,
+      "count": 42
+    },
+    "支出": {
+      "amountCents": 14399332,
+      "count": 174
+    },
+    "收入": {
+      "amountCents": 2717115,
+      "count": 24
+    }
+  },
+  "fixtureVersion": 2,
+  "l1ByDirection": {
+    "EXCLUDED": [
+      {
+        "amountCents": 913363,
+        "count": 11,
+        "name": "信用还款"
+      },
+      {
+        "amountCents": 1582511,
+        "count": 12,
+        "name": "冲减演练"
+      },
+      {
+        "amountCents": 478427,
+        "count": 6,
+        "name": "往来垫付"
+      },
+      {
+        "amountCents": 79866,
+        "count": 2,
+        "name": "待核星区"
+      },
+      {
+        "amountCents": 887470,
+        "count": 11,
+        "name": "资金划转"
+      }
+    ],
+    "EXPENSE": [
+      {
+        "amountCents": 964686,
+        "count": 32,
+        "name": "交通出行"
+      },
+      {
+        "amountCents": 1135700,
+        "count": 5,
+        "name": "人情社交"
+      },
+      {
+        "amountCents": 455332,
+        "count": 13,
+        "name": "休闲娱乐"
+      },
+      {
+        "amountCents": 1368900,
+        "count": 6,
+        "name": "保险保障"
+      },
+      {
+        "amountCents": 254358,
+        "count": 7,
+        "name": "医疗健康"
+      },
+      {
+        "amountCents": 132943,
+        "count": 6,
+        "name": "宠物育儿"
+      },
+      {
+        "amountCents": 998798,
+        "count": 19,
+        "name": "居家生活"
+      },
+      {
+        "amountCents": 456397,
+        "count": 7,
+        "name": "待核星区"
+      },
+      {
+        "amountCents": 1893600,
+        "count": 7,
+        "name": "教育学习"
+      },
+      {
+        "amountCents": 1110818,
+        "count": 13,
+        "name": "数字订阅"
+      },
+      {
+        "amountCents": 890125,
+        "count": 26,
+        "name": "日用购物"
+      },
+      {
+        "amountCents": 241739,
+        "count": 6,
+        "name": "育儿成长"
+      },
+      {
+        "amountCents": 4495936,
+        "count": 27,
+        "name": "餐饮美食"
+      }
+    ],
+    "INCOME": [
+      {
+        "amountCents": 122465,
+        "count": 6,
+        "name": "理财收益"
+      },
+      {
+        "amountCents": 2594650,
+        "count": 18,
+        "name": "职业收入"
+      }
+    ]
+  },
+  "monthly": {
+    "2023-06": {
+      "EXCLUDED": 727886,
+      "EXPENSE": 2467898,
+      "INCOME": 77389,
+      "count": 34
+    },
+    "2024-04": {
+      "EXCLUDED": 609578,
+      "EXPENSE": 1592185,
+      "INCOME": 228212,
+      "count": 34
+    },
+    "2024-12": {
+      "EXCLUDED": 673545,
+      "EXPENSE": 2645607,
+      "INCOME": 408740,
+      "count": 35
+    },
+    "2025-01": {
+      "EXCLUDED": 598722,
+      "EXPENSE": 2403249,
+      "INCOME": 457077,
+      "count": 35
+    },
+    "2025-02": {
+      "EXCLUDED": 1052505,
+      "EXPENSE": 2593504,
+      "INCOME": 402604,
+      "count": 36
+    },
+    "2025-03": {
+      "EXCLUDED": 279401,
+      "EXPENSE": 2696889,
+      "INCOME": 1143093,
+      "count": 66
+    }
+  },
+  "rowCount": 240,
+  "sourceFile": "synthetic:sample_rows.json",
+  "sourceSha256": "94ad1683908d4c29ff260e50568e46fb4db30ccda0a5f9c10d8e52b79d8ca369",
+  "yearly": {
+    "2023": {
+      "EXCLUDED": 727886,
+      "EXPENSE": 2467898,
+      "INCOME": 77389,
+      "count": 34
+    },
+    "2024": {
+      "EXCLUDED": 1283123,
+      "EXPENSE": 4237792,
+      "INCOME": 636952,
+      "count": 69
+    },
+    "2025": {
+      "EXCLUDED": 1930628,
+      "EXPENSE": 7693642,
+      "INCOME": 2002774,
+      "count": 137
+    }
+  }
+}

@@ -1,0 +1,23 @@
+name: Feature request
+description: 提议可验证的改进
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: "请描述用户价值和边界，不要附真实账单或凭据。"
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 已考虑的替代方案

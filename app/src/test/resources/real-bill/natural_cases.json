@@ -1,0 +1,532 @@
+{
+  "bookkeepingCases": [
+    {
+      "expected": {
+        "amountCents": 1347,
+        "categoryName": "奶茶咖啡",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-01",
+      "source": {
+        "categoryL2": "奶茶咖啡",
+        "merchant": "月鲸馆",
+        "sampleId": "orbit-001"
+      },
+      "text": "今天在月鲸馆喝咖啡花了13.47元"
+    },
+    {
+      "expected": {
+        "amountCents": 4672,
+        "categoryName": "打车网约车",
+        "occurredDate": "2025-03-17",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-02",
+      "source": {
+        "categoryL2": "打车网约车",
+        "merchant": "云帆车社",
+        "sampleId": "orbit-002"
+      },
+      "text": "昨天云帆车社打车46.72元"
+    },
+    {
+      "expected": {
+        "amountCents": 8314,
+        "categoryName": "水电燃气",
+        "occurredDate": "2025-03-16",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-03",
+      "source": {
+        "categoryL2": "水电燃气",
+        "merchant": "星礁水站",
+        "sampleId": "orbit-003"
+      },
+      "text": "前天星礁水站交水费83.14元"
+    },
+    {
+      "expected": {
+        "amountCents": 17326,
+        "categoryName": "服饰鞋包",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-04",
+      "source": {
+        "categoryL2": "服饰鞋包",
+        "merchant": "绒云铺",
+        "sampleId": "orbit-004"
+      },
+      "text": "绒云铺买鞋173.26元用微信支付"
+    },
+    {
+      "expected": {
+        "amountCents": 2120,
+        "categoryName": "三餐正餐",
+        "occurredDate": "2025-03-17",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-05",
+      "source": {
+        "categoryL2": "三餐正餐",
+        "merchant": "方舟食堂",
+        "sampleId": "orbit-005"
+      },
+      "text": "昨天方舟食堂午餐21.20元"
+    },
+    {
+      "expected": {
+        "amountCents": 7523,
+        "categoryName": "看病买药",
+        "occurredDate": "2025-03-16",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-06",
+      "source": {
+        "categoryL2": "看病买药",
+        "merchant": "蓝苔诊所",
+        "sampleId": "orbit-006"
+      },
+      "text": "前天蓝苔诊所挂号费75.23元"
+    },
+    {
+      "expected": {
+        "amountCents": 3510,
+        "categoryName": "打车网约车",
+        "occurredDate": "2025-03-16",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-07",
+      "source": {
+        "categoryL2": "打车网约车",
+        "merchant": "云帆车社",
+        "sampleId": "orbit-007"
+      },
+      "text": "前天在云帆车社叫网约车花了35.10元"
+    },
+    {
+      "expected": {
+        "amountCents": 430,
+        "categoryName": "地铁公交",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-08",
+      "source": {
+        "categoryL2": "地铁公交",
+        "merchant": "光舟站",
+        "sampleId": "orbit-008"
+      },
+      "text": "今天在光舟站坐地铁扣了4.30元"
+    },
+    {
+      "expected": {
+        "amountCents": 63500,
+        "categoryName": "学费培训",
+        "occurredDate": "2025-03-17",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-09",
+      "source": {
+        "categoryL2": "学费培训",
+        "merchant": "雨弦学堂",
+        "sampleId": "orbit-009"
+      },
+      "text": "昨天雨弦学堂课程花了635.00元"
+    },
+    {
+      "expected": {
+        "amountCents": 1888,
+        "categoryName": "云盘软件",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-10",
+      "source": {
+        "categoryL2": "云盘软件",
+        "merchant": "冬青盘",
+        "sampleId": "orbit-010"
+      },
+      "text": "冬青盘云盘续费18.88元"
+    },
+    {
+      "expected": {
+        "amountCents": 6512,
+        "categoryName": "电影演出",
+        "occurredDate": "2025-03-16",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-11",
+      "source": {
+        "categoryL2": "电影演出",
+        "merchant": "风贝剧场",
+        "sampleId": "orbit-011"
+      },
+      "text": "前天风贝剧场买电影票65.12元"
+    },
+    {
+      "expected": {
+        "amountCents": 31709,
+        "categoryName": "数码电子",
+        "occurredDate": "2025-03-17",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-12",
+      "source": {
+        "categoryL2": "数码电子",
+        "merchant": "微光工房",
+        "sampleId": "orbit-012"
+      },
+      "text": "昨天微光工房买耳机317.09元"
+    },
+    {
+      "expected": {
+        "amountCents": 3896,
+        "categoryName": "买菜做饭",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-13",
+      "source": {
+        "categoryL2": "买菜做饭",
+        "merchant": "云莓集",
+        "sampleId": "orbit-013"
+      },
+      "text": "今天云莓集买菜支付宝付了38.96元"
+    },
+    {
+      "expected": {
+        "amountCents": 237500,
+        "categoryName": "房租房贷",
+        "occurredDate": "2025-03-17",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-14",
+      "source": {
+        "categoryL2": "房租房贷",
+        "merchant": "木星小屋",
+        "sampleId": "orbit-014"
+      },
+      "text": "昨天交木星小屋房租2375.00元"
+    },
+    {
+      "expected": {
+        "amountCents": 1739,
+        "categoryName": "打车网约车",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-15",
+      "source": {
+        "categoryL2": "打车网约车",
+        "merchant": "云帆车社",
+        "sampleId": "orbit-015"
+      },
+      "text": "今天云帆车社出租车17.39元"
+    },
+    {
+      "expected": {
+        "amountCents": 16450,
+        "categoryName": "聚餐宵夜",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-16",
+      "source": {
+        "categoryL2": "聚餐宵夜",
+        "merchant": "绯月炉",
+        "sampleId": "orbit-016"
+      },
+      "text": "绯月炉吃火锅花掉164.50元"
+    },
+    {
+      "expected": {
+        "amountCents": 41300,
+        "categoryName": "商业保险",
+        "occurredDate": "2025-03-16",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-17",
+      "source": {
+        "categoryL2": "商业保险",
+        "merchant": "萤光社",
+        "sampleId": "orbit-017"
+      },
+      "text": "前天在萤光社交意外险413.00元"
+    },
+    {
+      "expected": {
+        "amountCents": 21745,
+        "categoryName": "母婴用品",
+        "occurredDate": "2025-03-17",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-18",
+      "source": {
+        "categoryL2": "母婴用品",
+        "merchant": "泡泡坊",
+        "sampleId": "orbit-018"
+      },
+      "text": "昨天泡泡坊奶粉217.45元"
+    },
+    {
+      "expected": {
+        "amountCents": 9920,
+        "categoryName": "运动健身",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-19",
+      "source": {
+        "categoryL2": "运动健身",
+        "merchant": "旋叶馆",
+        "sampleId": "orbit-019"
+      },
+      "text": "在旋叶馆健身付了99.20元"
+    },
+    {
+      "expected": {
+        "amountCents": 870,
+        "categoryName": "加油停车",
+        "occurredDate": "2025-03-17",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-20",
+      "source": {
+        "categoryL2": "加油停车",
+        "merchant": "月壤车场",
+        "sampleId": "orbit-020"
+      },
+      "text": "昨天在月壤车场停车花费8.70元"
+    },
+    {
+      "expected": {
+        "amountCents": 3199,
+        "categoryName": "影音会员",
+        "occurredDate": "2025-03-16",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-21",
+      "source": {
+        "categoryL2": "影音会员",
+        "merchant": "纸舟台",
+        "sampleId": "orbit-021"
+      },
+      "text": "前天纸舟台视频会员31.99元"
+    },
+    {
+      "expected": {
+        "amountCents": 2711,
+        "categoryName": "日用百货",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-22",
+      "source": {
+        "categoryL2": "日用百货",
+        "merchant": "沙漏便利店",
+        "sampleId": "orbit-022"
+      },
+      "text": "沙漏便利店购物27.11元"
+    },
+    {
+      "expected": {
+        "amountCents": 5900,
+        "categoryName": "话费宽带",
+        "occurredDate": "2025-03-17",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-23",
+      "source": {
+        "categoryL2": "话费宽带",
+        "merchant": "棉云通信",
+        "sampleId": "orbit-023"
+      },
+      "text": "昨天棉云通信充话费59.00元"
+    },
+    {
+      "expected": {
+        "amountCents": 14112,
+        "categoryName": "宠物口粮",
+        "occurredDate": "2025-03-16",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-24",
+      "source": {
+        "categoryL2": "宠物口粮",
+        "merchant": "彗尾铺",
+        "sampleId": "orbit-024"
+      },
+      "text": "前天彗尾铺买猫粮141.12元"
+    },
+    {
+      "expected": {
+        "amountCents": 36100,
+        "categoryName": "孝敬长辈",
+        "occurredDate": "2025-03-18",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-25",
+      "source": {
+        "categoryL2": "孝敬长辈",
+        "merchant": "松塔家",
+        "sampleId": "orbit-025"
+      },
+      "text": "在松塔家给爸妈生活费361.00元"
+    },
+    {
+      "expected": {
+        "amountCents": 10970,
+        "categoryName": "美妆护肤",
+        "occurredDate": "2025-03-01",
+        "rootType": "EXPENSE"
+      },
+      "id": "say-26",
+      "source": {
+        "categoryL2": "美妆护肤",
+        "merchant": "雾彩屋",
+        "sampleId": "orbit-026"
+      },
+      "text": "3月1日在雾彩屋买护肤品109.70元"
+    },
+    {
+      "expected": {
+        "amountCents": 731200,
+        "categoryName": "工资薪水",
+        "occurredDate": "2025-03-17",
+        "rootType": "INCOME"
+      },
+      "id": "say-27",
+      "source": {
+        "categoryL2": "工资薪水",
+        "merchant": "环月社",
+        "sampleId": "orbit-027"
+      },
+      "text": "昨天环月社工资到账7312.00元"
+    },
+    {
+      "expected": {
+        "amountCents": 85300,
+        "categoryName": "奖金绩效",
+        "occurredDate": "2025-03-18",
+        "rootType": "INCOME"
+      },
+      "id": "say-28",
+      "source": {
+        "categoryL2": "奖金绩效",
+        "merchant": "画星组",
+        "sampleId": "orbit-028"
+      },
+      "text": "今天收到画星组奖金853.00元"
+    },
+    {
+      "expected": {
+        "amountCents": 43580,
+        "categoryName": "副业兼职",
+        "occurredDate": "2025-03-16",
+        "rootType": "INCOME"
+      },
+      "id": "say-29",
+      "source": {
+        "categoryL2": "副业兼职",
+        "merchant": "云笛社",
+        "sampleId": "orbit-029"
+      },
+      "text": "前天云笛社兼职收入435.80元"
+    },
+    {
+      "expected": {
+        "amountCents": 321,
+        "categoryName": "利息分红",
+        "occurredDate": "2025-03-18",
+        "rootType": "INCOME"
+      },
+      "id": "say-30",
+      "source": {
+        "categoryL2": "利息分红",
+        "merchant": "泡影行",
+        "sampleId": "orbit-030"
+      },
+      "text": "泡影行利息到账3.21元"
+    },
+    {
+      "expected": {
+        "amountCents": 46800,
+        "categoryName": "信用卡还款",
+        "occurredDate": "2025-02-28",
+        "rootType": "EXCLUDED"
+      },
+      "id": "say-31",
+      "source": {
+        "categoryL2": "信用卡还款",
+        "merchant": "风谷银行",
+        "sampleId": "orbit-031"
+      },
+      "text": "2月28日在风谷银行还信用卡468.00元"
+    },
+    {
+      "expected": {
+        "amountCents": 64750,
+        "categoryName": "提现充值",
+        "occurredDate": "2025-03-17",
+        "rootType": "EXCLUDED"
+      },
+      "id": "say-32",
+      "source": {
+        "categoryL2": "提现充值",
+        "merchant": "纸月台",
+        "sampleId": "orbit-032"
+      },
+      "text": "昨天纸月台提现647.50元"
+    }
+  ],
+  "fixtureVersion": 2,
+  "referenceDate": "2025-03-18",
+  "referenceTime": "12:00",
+  "rejectionCases": [
+    {
+      "id": "skip-1",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "退款关联原单",
+      "text": "云莓集昨天那笔退款到账13.27元"
+    },
+    {
+      "id": "skip-2",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "报销冲减",
+      "text": "紫舟差旅报销到账321.65元"
+    },
+    {
+      "id": "skip-3",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "本人划转",
+      "text": "从微信转了461元到自己的银行卡"
+    },
+    {
+      "id": "skip-4",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "本人划转大写金额",
+      "text": "从支付宝转了八百到银行卡"
+    },
+    {
+      "id": "skip-5",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "不自动分摊",
+      "text": "云帆车社车费91.27元，三人AA"
+    },
+    {
+      "id": "skip-6",
+      "localAction": "REJECTED",
+      "modelExpectedAction": "chat",
+      "reason": "明确不要写入",
+      "text": "星绘课程231元，暂不记账"
+    }
+  ],
+  "timezone": "Asia/Shanghai"
+}

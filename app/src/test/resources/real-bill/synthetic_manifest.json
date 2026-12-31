@@ -1,0 +1,15 @@
+{
+  "referenceDate": "2025-03-18",
+  "seed": 73019,
+  "sha256": {
+    "app/src/androidTest/assets/recent-accounts.txt": "1b1ea69c0a4b83b2a924b385e2c928e85f8d9a0aa4eb42ce6f76daa5d406562a",
+    "app/src/androidTest/assets/recent-categories.txt": "d08728d23b7f7a59894ab91406ed5d90efac2375e6f8a5e49b099be8858d1007",
+    "app/src/androidTest/assets/recent-notes.txt": "1cad22c4f23c511f31d5ac02d00a3bf3b87e20927149f1cbc28260713c4fb7b6",
+    "app/src/test/resources/real-bill/dataset_stats.json": "e353175629d2926cf3ba7f0473e04d162be049b3586621cd25674a2add618686",
+    "app/src/test/resources/real-bill/natural_cases.json": "d80c788949e61b4bf383447f4d27cd812534f6b30cd08767fb73b7678bfe452f",
+    "app/src/test/resources/real-bill/sample_rows.json": "94ad1683908d4c29ff260e50568e46fb4db30ccda0a5f9c10d8e52b79d8ca369",
+    "engine/bookkeeping/src/test/resources/bookkeeping-expressions.tsv": "1a351b28de80c53cacbae6565b68fde144e76cf0e4e70369bf3106c78fb9d8c7"
+  },
+  "timezone": "Asia/Shanghai",
+  "version": 2
+}

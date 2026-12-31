@@ -1,0 +1,228 @@
+id	group	text	outcome	intent	amounts_cents	directions	dates	precisions	note
+J01	daily	木星港买花土27元	BOOK	CREATE	2700	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J02	daily	给云舟修灯花了63.42元	BOOK	CREATE	6342	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J03	daily	星鲸馆门票￥137	BOOK	CREATE	13700	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J04	daily	白砂站地铁扣费4.83	BOOK	CREATE	483	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J05	daily	纸鸢社租琴支付56块	BOOK	CREATE	5600	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J06	daily	星空毯花掉146元	BOOK	CREATE	14600	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J07	daily	微信付星绘展板82.13元	BOOK	CREATE	8213	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J08	daily	给木偶换线12元整	BOOK	CREATE	1200	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J09	daily	绒叶铺买外套花了271	BOOK	CREATE	27100	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J10	daily	星港夜市烤饼7.4块	BOOK	CREATE	740	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J11	daily	火星车停车花费11元	BOOK	CREATE	1100	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J12	daily	支付宝扫了29.75买滤镜	BOOK	CREATE	2975	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J13	daily	小月台早饭是16.23元	BOOK	CREATE	1623	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J14	daily	流星集买牛奶8.6元	BOOK	CREATE	860	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J15	daily	花了307元买星图仪	BOOK	CREATE	30700	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J16	daily	交云港水费￥93.2	BOOK	CREATE	9320	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J17	daily	耳机维修支出48块钱	BOOK	CREATE	4800	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J18	daily	月湾打车共计22.45元	BOOK	CREATE	2245	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J19	daily	买灯罩付款71元	BOOK	CREATE	7100	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J20	daily	云顶食堂午餐人民币15.07元	BOOK	CREATE	1507	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J21	daily	书摊买光谱图花掉42.56	BOOK	CREATE	4256	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J22	daily	游船票花费一百二十元	BOOK	CREATE	12000	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J23	daily	月湾挂号费二十六块	BOOK	CREATE	2600	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J24	daily	补缴星链宽带315.6元	BOOK	CREATE	31560	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J25	daily	现金买风铃花87块	BOOK	CREATE	8700	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J26	daily	星丘旅舍房租1,982元	BOOK	CREATE	198200	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J27	daily	记下纸船码头摆渡费5.32元	BOOK	CREATE	532	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+J28	daily	星河球馆场租一共273元	BOOK	CREATE	27300	EXPENSE	2026-12-19	DATE_ONLY	星港演练-daily
+K01	income	月舟社工资6483元	BOOK	CREATE	648300	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K02	income	星绘奖金到账834.7元	BOOK	CREATE	83470	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K03	income	画稿收入274.16元	BOOK	CREATE	27416	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K04	income	星象课收到助学金919元	BOOK	CREATE	91900	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K05	income	云萝铺卖出旧灯94块	BOOK	CREATE	9400	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K06	income	星环乐团发薪三千七百元	BOOK	CREATE	370000	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K07	income	进账17.63元来自纸雕摊	BOOK	CREATE	1763	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K08	income	演奏收款325元	BOOK	CREATE	32500	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K09	income	卖出星空贴纸赚了72.9元	BOOK	CREATE	7290	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K10	income	绘图兼职到账618元	BOOK	CREATE	61800	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K11	income	收到船票补贴182元	BOOK	CREATE	18200	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K12	income	晨光组发放奖金765块	BOOK	CREATE	76500	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K13	income	云岛分红392.02元	BOOK	CREATE	39202	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K14	income	工坊收益53.48元	BOOK	CREATE	5348	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K15	income	星盘租用收入共215元	BOOK	CREATE	21500	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K16	income	铃兰社工资打来6288元	BOOK	CREATE	628800	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K17	income	手工课酬劳到账93.7元	BOOK	CREATE	9370	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K18	income	画册版税收入8,316元	BOOK	CREATE	831600	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K19	income	收到云图社稿酬一千元	BOOK	CREATE	100000	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K20	income	星桥商亭收款49.08元	BOOK	CREATE	4908	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K21	income	收到飞船模型尾款312元	BOOK	CREATE	31200	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K22	income	摊位今天进账189元	BOOK	CREATE	18900	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K23	income	手绘周边赚了295块	BOOK	CREATE	29500	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K24	income	银月社工资补发663元	BOOK	CREATE	66300	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K25	income	云卷计划收益0.47元	BOOK	CREATE	47	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+K26	income	星港展位收入158,620.35元	BOOK	CREATE	15862035	INCOME	2026-12-19	DATE_ONLY	星港演练-income
+L01	time	昨天下午三点半 修星图花费47.18元	BOOK	CREATE	4718	EXPENSE	2026-12-18	MINUTE	星港演练-time
+L02	time	昨天下午三点半 星舟修星图补贴到账57元	BOOK	CREATE	5700	INCOME	2026-12-18	MINUTE	星港演练-time
+L03	time	前天早上八点 寄画册花费49.18元	BOOK	CREATE	4918	EXPENSE	2026-12-17	MINUTE	星港演练-time
+L04	time	前天早上八点 星舟寄画册补贴到账59元	BOOK	CREATE	5900	INCOME	2026-12-17	MINUTE	星港演练-time
+L05	time	今天晚上九点半 装门铃花费51.18元	BOOK	CREATE	5118	EXPENSE	2026-12-19	MINUTE	星港演练-time
+L06	time	今天晚上九点半 星舟装门铃补贴到账61元	BOOK	CREATE	6100	INCOME	2026-12-19	MINUTE	星港演练-time
+L07	time	2026年1月1日 13:22 交会费花费53.18元	BOOK	CREATE	5318	EXPENSE	2026-01-01	MINUTE	星港演练-time
+L08	time	2026年1月1日 13:22 星舟交会费补贴到账63元	BOOK	CREATE	6300	INCOME	2026-01-01	MINUTE	星港演练-time
+L09	time	2024-02-29 16:45 贴窗膜花费55.18元	BOOK	CREATE	5518	EXPENSE	2024-02-29	MINUTE	星港演练-time
+L10	time	2024-02-29 16:45 星舟贴窗膜补贴到账65元	BOOK	CREATE	6500	INCOME	2024-02-29	MINUTE	星港演练-time
+L11	time	2025年12月31日 20:09 吃年糕花费57.18元	BOOK	CREATE	5718	EXPENSE	2025-12-31	MINUTE	星港演练-time
+L12	time	2025年12月31日 20:09 星舟吃年糕补贴到账67元	BOOK	CREATE	6700	INCOME	2025-12-31	MINUTE	星港演练-time
+L13	time	3月6号上午十点半 打车去星港花费59.18元	BOOK	CREATE	5918	EXPENSE	2026-03-06	MINUTE	星港演练-time
+L14	time	3月6号上午十点半 星舟打车去星港补贴到账69元	BOOK	CREATE	6900	INCOME	2026-03-06	MINUTE	星港演练-time
+L15	time	9月17日 09:20 配门卡花费61.18元	BOOK	CREATE	6118	EXPENSE	2026-09-17	MINUTE	星港演练-time
+L16	time	9月17日 09:20 星舟配门卡补贴到账71元	BOOK	CREATE	7100	INCOME	2026-09-17	MINUTE	星港演练-time
+L17	time	2026-11-08 08:51 蒸点心花费63.18元	BOOK	CREATE	6318	EXPENSE	2026-11-08	MINUTE	星港演练-time
+L18	time	2026-11-08 08:51 星舟蒸点心补贴到账73元	BOOK	CREATE	7300	INCOME	2026-11-08	MINUTE	星港演练-time
+L19	time	11:26 买卷纸花费65.18元	BOOK	CREATE	6518	EXPENSE	2026-12-19	MINUTE	星港演练-time
+L20	time	11:26 星舟买卷纸补贴到账75元	BOOK	CREATE	7500	INCOME	2026-12-19	MINUTE	星港演练-time
+L21	time	前天07:08:39 印照片花费67.18元	BOOK	CREATE	6718	EXPENSE	2026-12-17	SECOND	星港演练-time
+L22	time	前天07:08:39 星舟印照片补贴到账77元	BOOK	CREATE	7700	INCOME	2026-12-17	SECOND	星港演练-time
+L23	time	昨天14:26 买花盆花费69.18元	BOOK	CREATE	6918	EXPENSE	2026-12-18	MINUTE	星港演练-time
+L24	time	昨天14:26 星舟买花盆补贴到账79元	BOOK	CREATE	7900	INCOME	2026-12-18	MINUTE	星港演练-time
+L25	time	2025-02-29 买乐谱花费71.18元	BOOK	CREATE	7118	EXPENSE	INVALID	DATE_ONLY	星港演练-time
+L26	time	2025-02-29 星舟买乐谱补贴到账81元	BOOK	CREATE	8100	INCOME	INVALID	DATE_ONLY	星港演练-time
+L27	time	2026年4月31日 交停车费花费73.18元	BOOK	CREATE	7318	EXPENSE	INVALID	DATE_ONLY	星港演练-time
+L28	time	2026年4月31日 星舟交停车费补贴到账83元	BOOK	CREATE	8300	INCOME	INVALID	DATE_ONLY	星港演练-time
+N01	quantity	买2瓶星河汽水每瓶5.5元	BOOK	CREATE	1100	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N02	quantity	星港订了14瓶星河汽水，合计17.54元	BOOK	CREATE	1754	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P01	discount	星河汽水原价40元优惠1元，实付39元	BOOK	CREATE	3900	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P02	discount	星河汽水标价40元打8折，实付32.0元	BOOK	CREATE	3200	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U01	multi	昨天买星河汽水40元，今天摆渡3.3元	BOOK	CREATE	4000|330	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U02	multi	星舟奖金120元，买星河汽水40元，地铁4元	BOOK	CREATE	12000|4000|400	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N03	quantity	买3张月轮票每张6.5元	BOOK	CREATE	1950	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N04	quantity	星港订了13张月轮票，合计25.54元	BOOK	CREATE	2554	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P03	discount	月轮票原价47元满30减2元，实付45元	BOOK	CREATE	4500	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P04	discount	星港买月轮票标价47.8元，用券减5元，实际支付42.8元	BOOK	CREATE	4280	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U03	multi	昨天买月轮票47元，今天摆渡4.3元	BOOK	CREATE	4700|430	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U04	multi	星舟奖金141元，买月轮票47元，地铁5元	BOOK	CREATE	14100|4700|500	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N05	quantity	买4盒微光笔每盒7.5元	BOOK	CREATE	3000	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N06	quantity	星港微光笔单价11元，数量12	BOOK	CREATE	13200	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P05	discount	微光笔原价54元积分抵扣3元，实付51元	BOOK	CREATE	5100	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P06	discount	微光笔标价54元打8折，实付43.2元	BOOK	CREATE	4320	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U05	multi	昨天买微光笔54元，今天摆渡5.3元	BOOK	CREATE	5400|530	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U06	multi	星舟奖金162元，买微光笔54元，地铁6元	BOOK	CREATE	16200|5400|600	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N07	quantity	买5杯云岛茶每杯8.5元	BOOK	CREATE	4250	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N08	quantity	星港订了11杯云岛茶，合计41.54元	BOOK	CREATE	4154	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P07	discount	云岛茶原价61元优惠4元，实付57元	BOOK	CREATE	5700	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P08	discount	星港买云岛茶标价61.8元，用券减5元，实际支付56.8元	BOOK	CREATE	5680	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U07	multi	昨天买云岛茶61元，今天摆渡6.3元	BOOK	CREATE	6100|630	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U08	multi	星舟奖金183元，买云岛茶61元，地铁7元	BOOK	CREATE	18300|6100|700	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N09	quantity	买6份火星饭每份9.5元	BOOK	CREATE	5700	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N10	quantity	星港订了10份火星饭，合计49.54元	BOOK	CREATE	4954	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P09	discount	火星饭原价68元满30减5元，实付63元	BOOK	CREATE	6300	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P10	discount	火星饭标价68元打8折，实付54.4元	BOOK	CREATE	5440	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U09	multi	昨天买火星饭68元，今天摆渡7.3元	BOOK	CREATE	6800|730	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U10	multi	星舟奖金204元，买火星饭68元，地铁8元	BOOK	CREATE	20400|6800|800	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N11	quantity	买7个纸星球每个10.5元	BOOK	CREATE	7350	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N12	quantity	星港纸星球单价14元，数量9	BOOK	CREATE	12600	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P11	discount	纸星球原价75元积分抵扣6元，实付69元	BOOK	CREATE	6900	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P12	discount	星港买纸星球标价75.8元，用券减5元，实际支付70.8元	BOOK	CREATE	7080	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U11	multi	昨天买纸星球75元，今天摆渡8.3元	BOOK	CREATE	7500|830	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U12	multi	星舟奖金225元，买纸星球75元，地铁9元	BOOK	CREATE	22500|7500|900	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N13	quantity	买8包星盐每包11.5元	BOOK	CREATE	9200	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N14	quantity	星港订了8包星盐，合计65.54元	BOOK	CREATE	6554	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P13	discount	星盐原价82元优惠7元，实付75元	BOOK	CREATE	7500	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P14	discount	星盐标价82元打8折，实付65.6元	BOOK	CREATE	6560	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U13	multi	昨天买星盐82元，今天摆渡9.3元	BOOK	CREATE	8200|930	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U14	multi	星舟奖金246元，买星盐82元，地铁10元	BOOK	CREATE	24600|8200|1000	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N15	quantity	买9件风衣每件12.5元	BOOK	CREATE	11250	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N16	quantity	星港订了7件风衣，合计73.54元	BOOK	CREATE	7354	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P15	discount	风衣原价89元满30减8元，实付81元	BOOK	CREATE	8100	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P16	discount	星港买风衣标价89.8元，用券减5元，实际支付84.8元	BOOK	CREATE	8480	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U15	multi	昨天买风衣89元，今天摆渡10.3元	BOOK	CREATE	8900|1030	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U16	multi	星舟奖金267元，买风衣89元，地铁11元	BOOK	CREATE	26700|8900|1100	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N17	quantity	买10本航行志每本13.5元	BOOK	CREATE	13500	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N18	quantity	星港航行志单价17元，数量6	BOOK	CREATE	10200	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P17	discount	航行志原价96元积分抵扣9元，实付87元	BOOK	CREATE	8700	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P18	discount	航行志标价96元打8折，实付76.8元	BOOK	CREATE	7680	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U17	multi	昨天买航行志96元，今天摆渡11.3元	BOOK	CREATE	9600|1130	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U18	multi	星舟奖金288元，买航行志96元，地铁12元	BOOK	CREATE	28800|9600|1200	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N19	quantity	买11袋灯芯每袋14.5元	BOOK	CREATE	15950	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N20	quantity	星港订了5袋灯芯，合计89.54元	BOOK	CREATE	8954	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P19	discount	灯芯原价103元优惠10元，实付93元	BOOK	CREATE	9300	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P20	discount	星港买灯芯标价103.8元，用券减5元，实际支付98.8元	BOOK	CREATE	9880	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U19	multi	昨天买灯芯103元，今天摆渡12.3元	BOOK	CREATE	10300|1230	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U20	multi	星舟奖金309元，买灯芯103元，地铁13元	BOOK	CREATE	30900|10300|1300	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N21	quantity	买12支画笔每支15.5元	BOOK	CREATE	18600	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N22	quantity	星港订了4支画笔，合计97.54元	BOOK	CREATE	9754	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P21	discount	画笔原价110元满30减11元，实付99元	BOOK	CREATE	9900	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P22	discount	画笔标价110元打8折，实付88.0元	BOOK	CREATE	8800	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U21	multi	昨天买画笔110元，今天摆渡13.3元	BOOK	CREATE	11000|1330	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U22	multi	星舟奖金330元，买画笔110元，地铁14元	BOOK	CREATE	33000|11000|1400	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N23	quantity	买12套茶具总共134元	BOOK	CREATE	13400	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N24	quantity	星港茶具单价20元，数量3	BOOK	CREATE	6000	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P23	discount	茶具原价117元积分抵扣12元，实付105元	BOOK	CREATE	10500	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P24	discount	星港买茶具标价117.8元，用券减5元，实际支付112.8元	BOOK	CREATE	11280	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U23	multi	昨天买茶具117元，今天摆渡14.3元	BOOK	CREATE	11700|1430	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U24	multi	星舟奖金351元，买茶具117元，地铁15元	BOOK	CREATE	35100|11700|1500	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+N25	quantity	买14斤山莓每斤17.5元	BOOK	CREATE	24500	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+N26	quantity	星港订了2斤山莓，合计113.54元	BOOK	CREATE	11354	EXPENSE	2026-12-19	DATE_ONLY	星港演练-quantity
+P25	discount	山莓原价124元优惠13元，实付111元	BOOK	CREATE	11100	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+P26	discount	山莓标价124元打8折，实付99.2元	BOOK	CREATE	9920	EXPENSE	2026-12-19	DATE_ONLY	星港演练-discount
+U25	multi	昨天买山莓124元，今天摆渡15.3元	BOOK	CREATE	12400|1530	EXPENSE|EXPENSE	2026-12-18|2026-12-19	DATE_ONLY|DATE_ONLY	星港演练-multi
+U26	multi	星舟奖金372元，买山莓124元，地铁16元	BOOK	CREATE	37200|12400|1600	INCOME|EXPENSE|EXPENSE	2026-12-19|2026-12-19|2026-12-19	DATE_ONLY|DATE_ONLY|DATE_ONLY	星港演练-multi
+R01	colloquial_decimal	云台烤饼六块七	BOOK	CREATE	670	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R02	colloquial_decimal	月港拼车二十三块四	BOOK	CREATE	2340	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R03	colloquial_decimal	星帆外卖三十一块八毛	BOOK	CREATE	3180	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R04	colloquial_decimal	雨叶咖啡十七元六角	BOOK	CREATE	1760	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R05	colloquial_decimal	半月面包八块五毛二分	BOOK	CREATE	852	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R06	colloquial_decimal	小舟买水三块零六分	BOOK	CREATE	306	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R07	colloquial_decimal	放映票花了四十七块	BOOK	CREATE	4700	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R08	colloquial_decimal	茶点摊付了五角	BOOK	CREATE	50	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R09	colloquial_decimal	打字纸九毛钱	BOOK	CREATE	90	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R10	colloquial_decimal	织布线付一块二毛	BOOK	CREATE	120	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R11	colloquial_decimal	云顶纪念章四块八	BOOK	CREATE	480	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R12	colloquial_decimal	天幕布一百三十六元	BOOK	CREATE	13600	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R13	colloquial_decimal	星港餐费二百零三块	BOOK	CREATE	20300	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R14	colloquial_decimal	飞行服两千四百元	BOOK	CREATE	240000	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R15	colloquial_decimal	雾灯电池37块6	BOOK	CREATE	3760	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R16	colloquial_decimal	星球钥匙扣5块2毛	BOOK	CREATE	520	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R17	colloquial_decimal	太空豆0.08块	BOOK	CREATE	8	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R18	colloquial_decimal	沙漏果汁六元三角	BOOK	CREATE	630	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R19	colloquial_decimal	星河书页一元五角三分	BOOK	CREATE	153	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R20	colloquial_decimal	云猫粮一百二十一块九	BOOK	CREATE	12190	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R21	colloquial_decimal	小纸船八毛六分	BOOK	CREATE	86	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R22	colloquial_decimal	月光剧座门票46.80块	BOOK	CREATE	4680	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R23	colloquial_decimal	付了十九块七买蜡烛	BOOK	CREATE	1970	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R24	colloquial_decimal	给飞船打气九块九毛	BOOK	CREATE	990	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R25	colloquial_decimal	星港拌面13块5毛7分	BOOK	CREATE	1357	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+R26	colloquial_decimal	纸灯罩花了七十二块三	BOOK	CREATE	7230	EXPENSE	2026-12-19	DATE_ONLY	星港演练-colloquial_decimal
+W01	counterexample	订单号0000000000000000 星台午饭实付31.45元	BOOK	CREATE	3145	EXPENSE	2026-12-19	DATE_ONLY	星港演练-counterexample
+W02	counterexample	星舟还信用卡823元	BOOK	CREATE	82300	EXCLUDED	2026-12-19	DATE_ONLY	星港演练-counterexample
+W03	counterexample	星环互转621元	BOOK	CREATE	62100	EXCLUDED	2026-12-19	DATE_ONLY	星港演练-counterexample
+W04	counterexample	给云港社垫付98.61元	BOOK	CREATE	9861	EXCLUDED	2026-12-19	DATE_ONLY	星港演练-counterexample
+W05	counterexample	月港晚餐大约47到63元	REJECT	QUERY	-	-	-	-	星港演练-counterexample
+W06	counterexample	星港今年餐饮花了多少	REJECT	QUERY	-	-	-	-	星港演练-counterexample
+W07	counterexample	哪天买的折叠梯	REJECT	QUERY	-	-	-	-	星港演练-counterexample
+W08	counterexample	上周地铁一共几笔	REJECT	QUERY	-	-	-	-	星港演练-counterexample
+W09	counterexample	查一下云舟消费明细	REJECT	QUERY	-	-	-	-	星港演练-counterexample
+W10	counterexample	月湾昨天有多少支出	REJECT	QUERY	-	-	-	-	星港演练-counterexample
+W11	counterexample	统计灯塔租金	REJECT	QUERY	-	-	-	-	星港演练-counterexample
+W12	counterexample	什么时候交的船费	REJECT	QUERY	-	-	-	-	星港演练-counterexample
+W13	counterexample	这个月收入超过317元了吗	REJECT	QUERY	-	-	-	-	星港演练-counterexample
+W14	counterexample	把云港早饭改为21.46元	REJECT	UPDATE	-	-	-	-	星港演练-counterexample
+W15	counterexample	更正星台车费为61元	REJECT	UPDATE	-	-	-	-	星港演练-counterexample
+W16	counterexample	上一笔应该是9.36元	REJECT	UPDATE	-	-	-	-	星港演练-counterexample
+W17	counterexample	把日期改成前天	REJECT	UPDATE	-	-	-	-	星港演练-counterexample
+W18	counterexample	不对，是77块8	REJECT	UPDATE	-	-	-	-	星港演练-counterexample
+W19	counterexample	修正刚才的星舟付款	REJECT	UPDATE	-	-	-	-	星港演练-counterexample
+W20	counterexample	金额改为一百零六元	REJECT	UPDATE	-	-	-	-	星港演练-counterexample
+W21	counterexample	云舟退款39.36元	REJECT	REFUND	-	-	-	-	星港演练-counterexample
+W22	counterexample	收到退款122元来自蓝岛	REJECT	REFUND	-	-	-	-	星港演练-counterexample
+W23	counterexample	星港展位退费531元	REJECT	REFUND	-	-	-	-	星港演练-counterexample
+W24	counterexample	纸灯店已退41块	REJECT	REFUND	-	-	-	-	星港演练-counterexample
+W25	counterexample	星帆报销到账513元	REJECT	REFUND	-	-	-	-	星港演练-counterexample
+W26	counterexample	银沙站退钱19.73元	REJECT	REFUND	-	-	-	-	星港演练-counterexample
+W27	counterexample	蓝鲸退款申请通过	REJECT	REFUND	-	-	-	-	星港演练-counterexample
+W28	counterexample	订单号000000000000000000000000	REJECT	UNKNOWN	-	-	-	-	星港演练-counterexample
+W29	counterexample	星际早安	REJECT	UNKNOWN	-	-	-	-	星港演练-counterexample
+W30	counterexample	云雀的羽毛	REJECT	UNKNOWN	-	-	-	-	星港演练-counterexample
+W31	counterexample	灯塔刚刚关门	REJECT	UNKNOWN	-	-	-	-	星港演练-counterexample
+W32	counterexample	星轨说明待补	REJECT	UNKNOWN	-	-	-	-	星港演练-counterexample
+W33	counterexample	这是一条试写	REJECT	UNKNOWN	-	-	-	-	星港演练-counterexample
+W34	counterexample	纸船进港	REJECT	UNKNOWN	-	-	-	-	星港演练-counterexample
+W35	counterexample	星港模型暂存	REJECT	UNKNOWN	-	-	-	-	星港演练-counterexample
+W36	counterexample	云顶花房开业	REJECT	UNKNOWN	-	-	-	-	星港演练-counterexample
+W37	counterexample	星港午饭8.173元	REJECT	CREATE	-	-	-	-	星港演练-counterexample
+W38	counterexample	星舟咖啡实付4.668元	REJECT	CREATE	-	-	-	-	星港演练-counterexample
+W39	counterexample	星饼5元或6元	REJECT	CREATE	-	-	-	-	星港演练-counterexample
+W40	counterexample	买桌布32元和45元	REJECT	CREATE	-	-	-	-	星港演练-counterexample
+W41	counterexample	云港停车费6.207元	REJECT	CREATE	-	-	-	-	星港演练-counterexample

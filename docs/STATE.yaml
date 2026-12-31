@@ -1,0 +1,63 @@
+# 清欢账本 · 项目当前状态（历史回执查 git log）
+schema_version: 2
+last_reviewed: 2027-01-01
+
+app:
+  name: "清欢账本"
+  ai_name: "清欢智记"
+  package: "com.tuanji.bookkeeping"
+  modules: [":app", ":core:model", ":core:domain", ":engine:bookkeeping", ":engine:memory"]
+  versionCode: 7
+  versionName: "2.4.0"
+  minSdk: 26
+  targetSdk: 37
+  compileSdk: 37
+  compileSdkMinor: 1
+  gradleVersion: "9.9.4"
+  agpVersion: "9.5.3"
+  kotlinVersion: "2.5.0"
+  roomVersion: 8
+  roomSchemaExported: true
+  roomSchemas: ["1.json", "2.json", "3.json", "4.json", "5.json", "6.json", "7.json", "8.json"]
+  roomMigration: "1→2 保留；2→3 活动账单元表；3→4 活动根类型与周期可变金额；4→5 捕获场景/单号/支付时间；5→6 paymentMinuteOnly；6→7 订阅 accountLabel；7→8 harness_operations 与 harness_query_snapshots"
+
+themes:
+  - "云岫玉露 (YUNXIU_JADE, 日间主打：玉雾底/玉琉璃卡/青瓷环图)"
+  - "玄天星象 (XUANTIAN_STAR, 夜间主打：深墨青夜空/鎏金星轨/24节气星盘)"
+  - "素笺道卷 (SUJIAN_SCROLL, 人文纸卷：暖宣纸无阴影/细墨框/节气色谱条)"
+  - "青碧琉璃 (QINGBI_GLASS, 流体琉璃：青碧流光/白玉磨砂/琉璃云纹玉璧/圆帽光环图)"
+
+handoff:
+  topic: "清欢账本 v2.4.0。以智记为默认首页，同一任务多轮对话，按需调用本机工具。发布渠道为 GitHub（emmmdty/QingHuan）。"
+  verified: "历史本地回执曾记录规则门禁、反例、v7 原型、全模块 JVM 单测、:app:lintDebug、模拟器 136/136 仪器测试、OpenCode Go 双模型与 Android 17 真机覆盖升级通过；但 v2.4.0 发布后公开 CI 在 :engine:bookkeeping:test 有 2 项失败，不能把该版本标为全部门禁通过。"
+  fixture_boundary: "历史标签 v2.4.0 源码仍含旧测试夹具，禁止外发历史样本。合成清单与发送前校验仅适用于当前候选快照。"
+  pending: "候选已在本机通过 BookkeepingDomainGuardTest，待独立复验与公开 CI 复核。另获外发授权并配置 DEEPSEEK_API_KEY 后，使用核验过的候选快照补跑 DeepSeek 官方路径（scripts/verify_ai_release.ps1）；可在 GitHub Settings → Social preview 手动上传 docs/media/og-preview.png。"
+  branch_state: "v2.4.0 已发布于 GitHub emmmdty/QingHuan；公开 CI 后续失败，分支门禁状态待复核。"
+  product: "docs/design.md"
+  governance: "docs/agent-governance.yaml"
+  user_confirmed_decisions:
+    - "所有手工能力都应可由智记调度。当前覆盖与缺口逐项见 docs/ai-capability-audit.md。手工入口完整保留，系统权限由用户处理。"
+    - "外部 AI 默认关闭，配好模型后主动启用。失败不自动切换本地，保留草稿与手工入口。本地基础指令独立可用。"
+    - "模型仅按需取得结构化工具结果。单笔可撤销，多笔先确认，高风险再次确认。多步计划先预览。主动提醒默认关闭。"
+    - "同任务保留上下文，可清空或新建。历史可管理。已确认的偏好跨会话保留，可查看、修改与移除。"
+    - "我的页面：5 组 12 项高频入口（记账习惯、外观主题直达，低频收拢 L2），全站统一称「隐私安全」；账本归档统一为非破坏性「移入历史账本」并提供撤销"
+    - "AI 服务商：点行切换、右侧独立编辑钮、独立开关控制外部 AI；外发授权收拢至「隐私安全」；单条回复下方展示可展开 Token 用量，记忆自然语言增删改纯本机执行并排除出在线历史"
+    - "账单与统计：顶栏 [账本][切月][日历][搜索][+]，Hero 下方 4 项工具条（待核对/周期/AA/模板）；统计周期切换保留快照防闪烁；软删入 30 天回收站直接执行+撤销 Snackbar，破坏性操作保留二次确认"
+    - "交互与合规：保留记账心情、2 阶段新手引导、中轴按住听写松手停录、麦克风点按启停与手动发送、v7 活原型；真机逐次授权，严禁卸载或清数据"
+    - "四主题全景精修定稿：减少无意义空白与下拉菜单（全项目清零 DropdownMenu）；青碧中轴定稿为「琉璃云纹玉璧」，四套中轴视觉统一 ~40dp 尺度；素笺五龙玉玺「悬印落章」并启用衬线标题；记一笔改为两步渐进（先全屏选一级、再入二级自适应居中胶囊与键盘，左上角 ← 返一级）；智记与备注采用微信式 0dp 贴键盘输入栏；账单与智记统一称「本月支出」；资产页顶栏合并「资金/物品/订阅」，订阅筛选精简为全部/订阅中/已停用且物品/订阅金额右对齐；「我的」前 4 项 2×2 卡片 + 主题画廊实时预览 + 隐私安全大白话重写"
+
+tests:
+  jvm_command: "./gradlew test"
+  lint_command: "./gradlew :app:lintDebug"
+  rules_command: "pwsh -NoProfile -File scripts/verify_project_rules.ps1"
+  gate_command: "pwsh -NoProfile -File scripts/agent_acceptance.ps1"
+  instrumented_command: "adb -s emulator-5554 shell am instrument -w com.tuanji.bookkeeping.test/androidx.test.runner.AndroidJUnitRunner"
+  smoke_command: "pwsh -NoProfile -File scripts/device_smoke.ps1 -Serial emulator-5554"
+  real_model_eval_command: "pwsh -NoProfile -File scripts/verify_ai_release.ps1"
+
+brand:
+  name: "清欢账本"
+  ai_name: "清欢智记"
+  mascot: "清欢小仙（青瓷仙袍与玉算盘）"
+  generation_record: "docs/mascot-generation.md"
+  note: "正式名称为清欢账本，沿用现有包名和签名支持覆盖升级。"

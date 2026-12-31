@@ -1,0 +1,32 @@
+name: Bug report
+description: 报告可复现的功能或文档问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "请勿填写真实账单、密钥、完整日志或个人信息。安全问题请看 SECURITY.md。"
+  - type: input
+    id: version
+    attributes:
+      label: 版本或提交
+      placeholder: "例如 2.4.0 或 commit SHA"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 虚构的最小复现
+      description: 使用演示金额、账户和商户，写出可重复步骤。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期与实际结果
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      placeholder: "Android 版本、设备类型、是否离线"

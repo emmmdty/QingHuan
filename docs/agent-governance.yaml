@@ -1,0 +1,56 @@
+version: 1
+purpose: "多 Agent 开发与独立验收，不设置人工开发评审环节"
+human_boundary:
+  responsibility: "真实 App 的用户验收、可用性反馈和发布决策"
+  excluded_from_development_review: true
+roles:
+  primary_developer:
+    allowed_agents: [codex, agy]
+    cardinality: 1
+    permissions: [read, write, test]
+    output: [diff, changed_files, test_commands, test_results, risks]
+  acceptance:
+    allowed_agents: [agy, codex, opencode]
+    cardinality: 3
+    permissions: [read, test]
+    isolation: "独立工作树或只读副本"
+    output: [pass, fail, findings, evidence, missing_coverage]
+    opencode_models:
+      - "deepseek-*-flash"
+      - "hy4.1-flash"
+    opencode_model_rule: "OpenCode 只能使用上述模型，禁止自动切换到其他模型"
+workflow:
+  - id: select_primary
+    rule: "每个任务只允许一个主开发 Agent，需要时用 tu 切换或绑定账号，保留并发会话"
+  - id: scope
+    rule: "主开发读取项目入口、交接状态和当前差异，明确任务范围"
+  - id: implement
+    rule: "主开发只改任务范围，删除前必须有引用搜索、生成关系和迁移影响证据"
+  - id: local_gate
+    rule: "主开发运行 scripts/agent_acceptance.ps1 以及任务相关测试"
+  - id: independent_acceptance
+    rule: "三个独立会话分别核对同一基线和候选提交（含新增文件），各自运行门禁并判断风险。主开发的自检不计入三份回执"
+  - id: decision
+    rule: "三份验收证据全部通过才合并。失败由主开发修复并重新验收"
+  - id: user_acceptance
+    rule: "真实设备和真实用户行为由人验收。用户反馈不改变开发与验收角色边界"
+account_switching:
+  codex: "tu codex switch <account> --yes"
+  agy: "tu agy switch <account>"
+  workspace_binding: "tu bind set <codex|antigravity> <account> && tu bind apply"
+evidence:
+  scope: "每个验收工作区各自保存文件，diff.patch 用 git diff --binary <基线> <候选提交> 生成"
+  limitation: "脚本不调度 Agent 或校验模型，agent 和 model 取自 AGENT_NAME 和 AGENT_MODEL。核实实际模型和提交，补充独立发现与覆盖缺口。跳过检查或缺少回执不得标记验收完成。"
+  required_files: [diff.patch, acceptance.json]
+  acceptance_json_fields: [agent, model, commit, result, commands, findings, missing_coverage]
+reuse:
+  copy_files:
+    - "docs/agent-governance.yaml"
+    - "scripts/agent_acceptance.ps1"
+    - "scripts/agent_acceptance.config.example.json"
+  adaptation: "复制示例为 agent_acceptance.config.json，将 gates 替换为非空、可信、可执行的项目命令。脚本的默认检查与 missing_coverage 面向清欢，跨项目需调整。"
+  invocation: "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/agent_acceptance.ps1 -Config scripts/agent_acceptance.config.json -Output acceptance.json"
+deletion_policy:
+  scope: "仅在项目已授权范围内删除，遵守项目禁区"
+  required_proof: [tracked_reference_search, generated_artifact_check, test_or_rule_gate]
+  forbidden_targets: [legacy, archive, deprecated, old, build, .gradle, .kotlin]
