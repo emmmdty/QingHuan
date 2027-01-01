@@ -84,15 +84,20 @@ object AiChatHistoryFilter {
         val skipIndices = mutableSetOf<Int>()
         for (i in messages.indices) {
             val msg = messages[i]
+            val meta = AiMessageCodec.decodeTextMeta(msg.payloadJson)
+            val isOnlineReadOnlyQuery = msg.role == ChatRole.ASSISTANT && msg.payloadType == ChatPayloadType.TEXT &&
+                meta?.usage != null &&
+                meta.harnessReceipt?.tool in setOf("QUERY_LEDGER", "GET_TRANSACTION")
             val localReply = msg.role == ChatRole.ASSISTANT && msg.payloadType == ChatPayloadType.TEXT &&
-                AiMessageCodec.decodeTextMeta(msg.payloadJson)?.let {
+                meta?.let {
                     it.memoryAction != null || it.localQuery || it.harnessReceipt != null || it.appAction != null
                 } == true
+            if (isOnlineReadOnlyQuery) {
+                // 同任务的在线只读查账保留可见问答文本（不含回执、rowDigest 或个人记忆），支持多轮选单、追问与退款承接。
+                continue
+            }
             if (localReply || msg.payloadType == ChatPayloadType.ANALYSIS_REPORT) {
                 skipIndices += i
-                val meta = AiMessageCodec.decodeTextMeta(msg.payloadJson)
-                // 同一任务的在线查询保留用户问法。回执、候选明细、内部 ID 与写入授权不带到下一轮。
-                if (meta?.usage != null && meta.harnessReceipt?.tool == "QUERY_LEDGER") continue
                 if (i > 0 && messages[i - 1].role == ChatRole.USER) {
                     skipIndices += (i - 1)
                 }
@@ -335,9 +340,33 @@ class AiBookkeepingAgent internal constructor(
             }
         }
 
-        // 退款/报销：本机按金额、商户/商品关键词与日期匹配原支出，唯一命中直接登记可撤销冲减；
-        // 多笔候选、余额不足或无匹配只列候选澄清，不猜测、不计收入、不外发模型。
+        // 退款/报销：在线 AI 开启时统一交给在线工具回路结合会话上下文查原单并登记冲减（由执行层硬校验金额与可冲减余额）；
+        // 离线/未开启外部 AI 时走本地 RefundFlow 确定性匹配与登记。
         if (imageLocalPath == null && TurnPlanner.isRefundRequest(userText)) {
+            if (onlineProvider != null) {
+                val harnessReply = AiLedgerHarnessBridge.handle(
+                    userText = userText,
+                    repo = repo,
+                    categories = activeCategories,
+                    nowMillis = nowMillis,
+                    zoneId = zoneId,
+                    chatSessionId = chatSessionId,
+                    onlineProvider = onlineProvider,
+                    allowNetwork = allowNetwork,
+                    accounts = accounts,
+                    ledgers = ledgers,
+                    platforms = platforms,
+                    people = activePeople,
+                    recentHistory = recentHistory,
+                    sendScopes = sendScopes,
+                    onProgress = onProgress
+                )
+                return AiAgentTurn(
+                    message = harnessReply.message,
+                    conversationState = baseState,
+                    pendingHarnessConfirmation = harnessReply.pendingConfirmation
+                )
+            }
             val refund = RefundFlow.handle(
                 userText = userText,
                 repo = repo,

@@ -56,11 +56,18 @@ internal object RefundFlow {
         val kind: RefundKind,
         val amountCents: Long?,
         val date: LocalDate?,
-        val tokens: List<String>
+        val tokens: List<String>,
+        val originalAmountCents: Long? = null
     )
 
     private val amountWithUnit = Regex(
         """(?:[¥￥]\s*\d+(?:[.,]\d+)?(?:\s*(?:块钱|块|元|圆|角|分))?|\d+(?:[.,]\d+)?\s*(?:块钱|块|元|圆|角|分))"""
+    )
+    private val postRefundAmountRegex = Regex(
+        """(?:[¥￥]\s*)?(\d+(?:\.\d{1,2})?)\s*(?:块钱|块|元|圆)?\s*(?:的)?\s*(?:退款|退费|退还|退回|返现|报销)"""
+    )
+    private val preRefundAmountRegex = Regex(
+        """(?:退款|退费|退还|退回|退了|退钱|返现|报销(?:到账|了)?)\s*(?:了|金额|共|约|为|是)?\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)\s*(?:块钱|块|元|圆)?"""
     )
     private val dateExpression = Regex(
         """\d{4}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}|\d{4}\s*年(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号]?)?)?|\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号]?)?|\d{1,2}[-/]\d{1,2}"""
@@ -68,16 +75,21 @@ internal object RefundFlow {
     private val stopWords = listOf(
         "微信零钱通", "微信零钱", "零钱通", "支付宝余额", "余额宝", "银行卡", "储蓄卡", "信用卡",
         "收到", "已收到", "退款", "退费", "退还", "退回", "退钱", "已退", "返现", "报销到账", "报销",
-        "冲原来那笔", "别记成收入", "不要记成收入",
+        "冲原来那笔", "别记成收入", "不要记成收入", "记录一下", "记一下", "帮我记", "登记一下",
         "已报", "报了", "给报", "到账", "收款", "入账", "原路退回", "原路", "微信", "支付宝",
         "余额", "零钱", "现金", "账户", "平台", "账单", "支出", "消费", "付款", "支付", "交易",
-        "订单", "商品", "东西", "一下", "帮我", "麻烦", "给我", "今天", "昨天", "前天", "大前天",
+        "订单", "商品", "东西", "一下", "帮我", "帮你", "麻烦", "给我", "记录", "登记", "冲减", "扣减",
+        "今天", "昨天", "前天", "大前天",
         "今日", "昨日", "刚才", "刚刚", "本周", "这周", "上周", "本月", "这个月", "上月", "上个月",
-        "今年", "去年", "前年", "最近", "近期", "这笔", "那笔", "对应", "原来", "之前", "当时",
+        "今年", "去年", "前年", "最近", "近期", "这一笔", "那一笔", "这笔", "那笔", "这个", "那个",
+        "有一个", "有一笔", "一个", "有个", "对应", "原来", "之前", "当时",
         "买了", "花了", "请", "从", "在", "用", "给", "和", "与", "及", "把", "被", "的", "了",
         "吧", "呢", "啊", "呀", "元", "块", "钱", "笔", "次", "共", "退", "还", "已", "再", "就",
         "都", "也", "吗", "么", "是", "有", "该", "那", "这", "个", "一", "我", "你"
     ).sortedByDescending { it.length }
+
+    private fun parseYuanToken(raw: String): Long? =
+        raw.toDoubleOrNull()?.let { FormatUtils.yuanDoubleToCentsExact(it) }?.takeIf { it > 0L }
 
     fun parse(
         text: String,
@@ -88,13 +100,28 @@ internal object RefundFlow {
     ): ParsedRefund {
         val kind = if (text.contains("报销") && !text.contains("退款")) RefundKind.REIMBURSEMENT else RefundKind.REFUND
         val amounts = AmountExtractor.extract(text).filter { it.precisionOk }
+        val allPositive = amounts.mapNotNull { p -> p.cents?.takeIf { it > 0L } }.distinct()
         val refundSpecific = amounts.filter { it.role == AmountRole.REFUND }
             .mapNotNull { it.cents }.filter { it > 0L }.distinct()
+        val patternRefunds = buildList {
+            postRefundAmountRegex.findAll(text).forEach { m -> parseYuanToken(m.groupValues[1])?.let(::add) }
+            preRefundAmountRegex.findAll(text).forEach { m -> parseYuanToken(m.groupValues[1])?.let(::add) }
+        }.distinct()
         val amountCents = when {
             refundSpecific.size == 1 -> refundSpecific.single()
             refundSpecific.size > 1 -> null
-            else -> amounts.mapNotNull { p -> p.cents?.takeIf { it > 0L } }.distinct().singleOrNull()
+            patternRefunds.size == 1 -> patternRefunds.single()
+            patternRefunds.size > 1 -> null
+            else -> allPositive.singleOrNull()
         }
+        val unitAmounts = amountWithUnit.findAll(text)
+            .mapNotNull { m -> Regex("""\d+(?:[.,]\d{1,2})?""").find(m.value)?.value?.replace(",", "")?.let(::parseYuanToken) }
+            .distinct()
+            .toList()
+        val originalAmountCents = if (amountCents != null) {
+            unitAmounts.filter { it != amountCents }.singleOrNull()
+                ?: allPositive.filter { it != amountCents }.singleOrNull()
+        } else null
         val date = TimeExpressionParser.parseDate(
             text,
             ParseInput(
@@ -109,6 +136,7 @@ internal object RefundFlow {
             cleaned = cleaned.replace(name, " ", ignoreCase = true)
         }
         cleaned = amountWithUnit.replace(cleaned, " ")
+        cleaned = Regex("""\b\d+(?:\.\d{1,2})\b""").replace(cleaned, " ")
         cleaned = Regex("""[零〇一二两三四五六七八九十百千万点]+(?:元|块钱|块)(?:[零一二三四五六七八九]毛?)?""").replace(cleaned, " ")
         cleaned = dateExpression.replace(cleaned, " ")
         cleaned = Regex("""\b\d{1,2}[:：]\d{2}(?:[:：]\d{2})?\b""").replace(cleaned, " ")
@@ -118,7 +146,7 @@ internal object RefundFlow {
             .map { it.lowercase() }
             .filter { it.length >= 2 }
             .distinct()
-        return ParsedRefund(kind, amountCents, date, tokens)
+        return ParsedRefund(kind, amountCents, date, tokens, originalAmountCents)
     }
 
     fun match(
@@ -126,16 +154,21 @@ internal object RefundFlow {
         tokens: List<String>,
         date: LocalDate?,
         candidates: List<RefundCandidate>,
-        zone: ZoneId
+        zone: ZoneId,
+        originalAmountCents: Long? = null
     ): RefundMatchOutcome {
         val keywordPool = if (tokens.isNotEmpty()) candidates.filter { matchesTokens(it, tokens) } else emptyList()
         val pool = when {
-            tokens.isEmpty() -> candidates.filter { it.amountCents == amountCents }
+            tokens.isEmpty() -> candidates.filter { it.amountCents == (originalAmountCents ?: amountCents) }
             keywordPool.isNotEmpty() -> keywordPool
             else -> return RefundMatchOutcome.None
         }
         if (pool.isEmpty()) return RefundMatchOutcome.None
         var narrowed = pool
+        if (originalAmountCents != null && narrowed.size > 1) {
+            val byOriginalAmount = narrowed.filter { it.amountCents == originalAmountCents }
+            if (byOriginalAmount.isNotEmpty()) narrowed = byOriginalAmount
+        }
         if (date != null && narrowed.size > 1) {
             val byDate = narrowed.filter {
                 Instant.ofEpochMilli(it.occurredAtMillis).atZone(zone).toLocalDate() == date
@@ -152,7 +185,11 @@ internal object RefundFlow {
         return if (eligible.isEmpty()) {
             RefundMatchOutcome.NotEnough(narrowed.sortedByDescending { it.occurredAtMillis }.take(5))
         } else {
-            RefundMatchOutcome.Multiple(narrowed.sortedByDescending { it.occurredAtMillis }.take(5))
+            val prioritized = narrowed.sortedWith(
+                compareByDescending<RefundCandidate> { it.remainingCents >= amountCents }
+                    .thenByDescending { it.occurredAtMillis }
+            )
+            RefundMatchOutcome.Multiple(prioritized.take(5))
         }
     }
 
@@ -209,9 +246,9 @@ internal object RefundFlow {
             accountNames = activeAccounts.map { it.name }
         )
         val amountCents = parsed.amountCents
-            ?: return clarify("请告诉我要冲减的退款/报销金额（例如“收到退款 54.53 元”），我再帮你匹配原支出。")
+            ?: return clarify("请告诉我要冲减的退款/报销金额（例如“收到退款 20 元”），我再帮你匹配原支出。")
         val candidates = loadCandidates(repo)
-        val outcome = match(amountCents, parsed.tokens, parsed.date, candidates, zone)
+        val outcome = match(amountCents, parsed.tokens, parsed.date, candidates, zone, parsed.originalAmountCents)
         val kindLabel = if (parsed.kind == RefundKind.REIMBURSEMENT) "报销" else "退款"
         return when (outcome) {
             RefundMatchOutcome.None -> clarify(

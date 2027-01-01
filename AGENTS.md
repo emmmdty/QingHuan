@@ -26,4 +26,5 @@ git status --short --branch -uall
 
 1. **合规**：正式名称「清欢账本」，禁止新增旧品牌“团团记账”用户可见文案（R16）；不做 AI 陪伴/情感陪聊，V1 默认纯离线，真实外发需另行授权；商店文案无理财/借贷/收益/广告诱导，导出免费完整；仅用系统/免费商用素材（见 [品牌生成记录](docs/mascot-generation.md)）。
 2. **架构**：纯逻辑放 `:core:*` / `:engine:*`（R17 禁引 Android/Room/Compose）；金额用分 `Long` + `MoneyParser`；缺失分类落方向隔离“待分类”；协程异常用 `runCatchingCancellable` 不吞 `CancellationException`；新规则优先落入测试、Lint 或 `scripts/verify_project_rules.ps1`。
-3. **验收**：按 `docs/agent-governance.yaml` 独立验收，OpenCode 限 `deepseek-*-flash` 或 `hy4.1-flash`。
+3. **在线智记完全权限**：外部 AI 开启且已授权时，除越界安全拦截、破坏性原生二次确认、纯本机记忆命令与附件逐次确认外，所有账务自然语言（含查账、退款/报销冲减、候选账单点选承接、改账/删账/目录/资产/订阅/模板/周期/AA 等）一律交由在线 AI 工具回路主导，**禁止新增前置本地意图正则截胡在线模型或剪断同任务查账/选单上下文**；金额、可冲减余额与权限校验统一落在执行层 `LocalLedgerHarnessExecutor`，本地引擎仅作离线兜底。AI 回归与评测须从真实入口（`TurnPlanner` / `AiBookkeepingAgent` / UI 回调文案）覆盖多轮与脏数据场景。
+4. **验收**：按 `docs/agent-governance.yaml` 独立验收，OpenCode 限 `deepseek-*-flash` 或 `hy4.1-flash`。

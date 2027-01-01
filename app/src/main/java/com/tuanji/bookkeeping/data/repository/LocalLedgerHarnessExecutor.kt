@@ -1414,7 +1414,11 @@ internal class LocalLedgerHarnessExecutor(
             if (filter.exactMerchant) {
                 if (merchantNorm != kw) return false
             } else {
-                val merchantHit = merchantNorm.isNotBlank() && (merchantNorm.contains(kw) || kw.contains(merchantNorm))
+                // 反向包含仅允许有区分度的商户名（中文 ≥2 字或纯 ASCII ≥4 字符），防止单字/短符号商户（如 "A"、"º"、"/"）污染任意查询。
+                val allowReverseMerchant = merchantNorm.length >= 2 &&
+                    (merchantNorm.any { it.code > 127 } || merchantNorm.length >= 4)
+                val merchantHit = merchantNorm.isNotBlank() &&
+                    (merchantNorm.contains(kw) || (allowReverseMerchant && kw.contains(merchantNorm)))
                 val noteHit = noteNorm.isNotBlank() && noteNorm.contains(kw)
                 if (!merchantHit && !noteHit) return false
             }

@@ -156,8 +156,10 @@ internal object TurnPlanner {
         val activeCategories = categories.filter { !it.isArchived }
         val activeAccounts = accounts.filter { !it.isArchived }
         val hadPending = state.pendingDraft != null || state.awaitingAccountCandidates.isNotEmpty()
-        // 退款/报销只做本地原单匹配与登记，不需要把聊天内容发到在线模型。
-        if (!hadPending && isRefundRequest(userText)) return ChatTurnRoute.LOCAL_ONLY
+        // 在线模型开启时，退款/报销统一交由在线工具回路结合上下文查原单并登记冲减；离线时由本地 RefundFlow 兜底。
+        if (!hadPending && isRefundRequest(userText)) {
+            return if (onlineModelAvailable) ChatTurnRoute.HARNESS_ONLINE else ChatTurnRoute.LOCAL_ONLY
+        }
         val resolvedZone = runCatching { ZoneId.of(zoneId) }.getOrElse { ZoneId.systemDefault() }
         val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(resolvedZone).toLocalDate().toString()
         // 本函数在已配置在线模型的路径上使用：资产/订阅、查账和未解析的查账澄清默认交给 AI，

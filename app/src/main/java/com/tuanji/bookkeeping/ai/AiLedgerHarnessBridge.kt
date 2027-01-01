@@ -181,6 +181,7 @@ internal object AiLedgerHarnessBridge {
     private val createCatalogRegex = Regex("""(?:新建|新增|添加|创建)(?:一个|个)?\s*(支出|收入|不计收支)?\s*(分类|账本|支付账户|账户|消费平台|平台|关联人)\s*[：:\s「『"']*(.+?)[」』"'。！!]*$""")
     private val archiveCatalogRegex = Regex("""(?:归档|停用)\s*(分类|账本|支付账户|账户|消费平台|平台|关联人)\s*[：:\s「『"']*(.+?)[」』"'。！!]*$""")
     private val accountMergeRegex = Regex("""(?:合并|合成).{0,80}(?:账户|银行卡|卡片|万事达|储蓄卡|信用卡|分期|保留到)|(?:账户|银行卡|卡片|分期).{0,80}(?:合并|合成|都改为|都改成)|把.{1,20}卡并到.{1,20}卡""")
+    private val candidateSelectionRegex = Regex("""^选择账单\s+\S+""")
 
     /** 口头确认只能继续生成账户合并预览，永远不能代替原生确认。 */
     internal fun resumeMerge(text: String, messages: List<AiChatMessageEntity>): String? {
@@ -236,9 +237,10 @@ internal object AiLedgerHarnessBridge {
 
     fun isHarnessIntent(userText: String, hasPendingDraft: Boolean): Boolean {
         if (AssetSnapshotTextParser.isRequest(userText) || accountMergeRegex.containsMatchIn(userText)) return true
-        if (hasPendingDraft) return false
         val text = userText.trim()
         if (text.isEmpty()) return false
+        if (candidateSelectionRegex.containsMatchIn(text)) return true
+        if (hasPendingDraft) return false
         if (spokenAction(text) != null || Regex("不同渠道.{0,20}对不上|多少个支付账户|有几个常用模板").containsMatchIn(text)) return true
         if (purgeTrashRegex.containsMatchIn(text) ||
             bulkActionRegex.containsMatchIn(text) ||
@@ -685,7 +687,7 @@ internal object AiLedgerHarnessBridge {
                     }
                     if (command.risk == LedgerOperationRisk.REVERSIBLE) {
                         if (!multiAction && (command is BulkEditCommand || command is DeleteToTrashCommand || command is RestoreTransactionCommand ||
-                            command is UpdateTransactionCommand || command is UndoOperationCommand)) {
+                            command is UpdateTransactionCommand || command is UndoOperationCommand || command is CreateTransactionCommand)) {
                             return finishWrites(staged + command, port, session, chatSessionId, totalUsage, lastScope, categories)
                         }
                         staged += command
@@ -750,6 +752,8 @@ internal object AiLedgerHarnessBridge {
 
     private fun requestsChange(text: String): Boolean {
         if (Regex("请勿|不要|不准|不用|别帮|暂不|怎么|如何|是否|能否|[？?]|吗[。！]?$").containsMatchIn(text)) return false
+        if (candidateSelectionRegex.containsMatchIn(text.trim())) return true
+        if (TurnPlanner.isRefundRequest(text)) return true
         val action = spokenAction(text)
         if (action != null) {
             // 创建计划不代表今天就消费了。只允许排除即时扣款的补充说明。
@@ -1456,6 +1460,7 @@ internal object AiLedgerHarnessBridge {
             每轮查询以当前用户输入为准：只有“那上周呢”“再看看交通”这类明显追问才沿用上一轮条件；新问题不要带入上一轮的商户关键词、分类或时间过滤。日期必须是真实存在的 yyyy-MM-dd；用户给的日期不存在时不要编造日期去查，返回 final 请用户确认具体日期。
             - MANAGE_APP: {"action":"OPEN","value":"${AiAppTool.pages.keys.joinToString("|")}"} 打开应用设置或引导用户手工授权。明确要求切换主题时 action=SET_THEME 且 value=云岫玉露|玄天星象|素笺道卷|青碧琉璃。设置本月总预算用 SET_BUDGET，value 为元的数字字符串。隐藏资产金额用 HIDE_ASSETS，value="true"。其他设置只打开对应页面，不能代替授权或称已修改。
             - GET_TRANSACTION: {"stableId":"..."}
+            当用户发送“选择账单 <stableId>…”（或通过上下文指代刚选中的账单如“这笔/刚才那笔”）时，必须先调用 GET_TRANSACTION 读取该笔详情：若上文已有明确待执行操作（如改备注、改分类、移入回收站或登记退款/报销），直接继续执行对应工具；若上文仅为查账，核对详情后返回 final 简洁列出该笔信息并询问用户想执行什么操作（如登记退款、修改备注/分类或删除），严禁回复“不是新增记账”。
             - CREATE_TRANSACTION: {"draftId":"...","rootKind":"EXPENSE|INCOME|EXCLUDED","amountCents":2800,"occurredDate":"yyyy-MM-dd","categoryId":1,"merchant":"...","note":"...","ledgerIds":[1],"paymentAccountId":1,"platformId":1,"personId":1,"offsetTargetStableId":"原支出stableId","offsetKind":"REFUND|REIMBURSEMENT"}
             收到退款/报销时：先用 QUERY_LEDGER（rootKind=EXPENSE、keyword=商户或商品、不传日期或按用户明确时间、mode=CANDIDATE_ROWS、sampleLimit=20）查找未删除且 isOffset=false 的原支出；命中唯一或用户已明确指定原单后，用 CREATE_TRANSACTION 登记冲减（rootKind=EXPENSE、amountCents=退款/报销金额、occurredDate=到账日（未说明用今天）、offsetTargetStableId=原支出 stableId、offsetKind=REFUND 或 REIMBURSEMENT，categoryId/merchant 等可留空由本机沿用原单）。原单不唯一或找不到时必须返回 final 列候选或请用户补充商户/日期，严禁乱猜；不要只回复“去详情页点退款”。
             - UPDATE_TRANSACTION: {"target":{"stableId":"...","expectedRowDigest":"..."},"patch":{"categoryId":2,"amountCents":3000,"merchant":"...","note":"..."}}
