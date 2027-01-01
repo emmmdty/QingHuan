@@ -31,8 +31,8 @@ handoff:
   topic: "清欢账本 v2.4.0 后续候选。统计周期和 CSV 编解码归 core:domain。TuanJiViewModel 已拆分业务组件，LedgerUiStateFlow 组装状态，R17 检查 data、domain 的引用方向。"
   verified: "2027-01-01 候选验收完成。原型 192 项布局检查通过，851 项 JVM 测试通过，lintDebug 无新增问题且基线保留 12 项。正式版只读查账与隔离副本的多轮实测见 docs/ai-capability-audit.md。OpenCode Go 两个模型在修复前各通过 38 项基础与 15 项工具评测。公开 PR #10 的 verify 已通过。"
   fixture_boundary: "历史标签 v2.4.0 源码仍含旧测试夹具，禁止外发历史样本。合成清单与发送前校验仅适用于当前候选快照。"
-  pending: "DeepSeek 官方路径仍缺少 DEEPSEEK_API_KEY，未宣称该路径通过。真机 100.124.128.15:38529 已完成只读自然语言查询与启动核验，当前仍为 versionCode 7、versionName 2.4.0。候选包证书为 Android Debug，真机现有包为 Qinghuan/Release，因签名不一致未执行覆盖安装，避免卸载或清空数据。对真实账本的临时测试授权不延用到后续任务。"
-  branch_state: "公开 PR #10 已合并到 main，合并提交 9f89ccb。GitHub verify 通过记录见 https://github.com/emmmdty/QingHuan/actions/runs/53146308249。v2.4.0 Release 待取得原 Qinghuan/Release keystore 后创建。仓库与 GitHub Secrets 当前均无可用 Release keystore。"
+  pending: "DeepSeek 官方路径仍缺少 DEEPSEEK_API_KEY，未宣称该路径通过。真机 100.124.128.15:38529 已完成只读自然语言查询与启动核验，并用 Qinghuan/Release 同签名包通过 install -r 覆盖安装。当前 versionCode 7、versionName 2.4.0，应用已正常启动。对真实账本的临时测试授权不延用到后续任务。"
+  branch_state: "公开 PR #10、#11、#12 已合并到 main。Release 已发布于 https://github.com/emmmdty/QingHuan/releases/tag/v2.4.0，正式 APK SHA-256 为 91F31A03968B1460F4983D776D10B6171168D2AD4206C77676E46B0A2A980DF1。"
   product: "docs/design.md"
   governance: "docs/agent-governance.yaml"
   user_confirmed_decisions:
