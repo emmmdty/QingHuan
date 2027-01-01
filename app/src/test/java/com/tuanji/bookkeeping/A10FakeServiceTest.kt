@@ -209,9 +209,20 @@ class A10FakeServiceTest {
     private fun Socket.sendEvents(events: String) {
         val out = getOutputStream()
         out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
+        out.flush()
         // 分开写每个字节，包括汉字的 UTF-8 序列和 CRLF。
         for (byte in events.toByteArray()) out.write(byte.toInt())
         out.flush()
+        // Graceful half-close: let the client read all event bytes before the server socket closes.
+        runCatching { shutdownOutput() }
+        runCatching {
+            soTimeout = 2000
+            val input = getInputStream()
+            val drain = ByteArray(64)
+            while (input.read(drain) >= 0) {
+                // Wait for the client to close its side (Connection: close).
+            }
+        }
     }
 
     @Test
