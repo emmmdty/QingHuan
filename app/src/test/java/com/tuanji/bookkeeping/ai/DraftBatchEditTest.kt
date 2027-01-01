@@ -1,5 +1,7 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.BatchEditPlan
 import com.tuanji.bookkeeping.data.local.entity.PaymentAccountEntity
 import com.tuanji.bookkeeping.data.model.AccountGroupType
 import com.tuanji.bookkeeping.data.model.RootType
@@ -84,6 +86,20 @@ class DraftBatchEditTest {
         for (part in messageParts) {
             assertTrue("错误提示应包含「$part」，实际为：$error", error.contains(part))
         }
+    }
+
+    @Test
+    fun spokenTenthsAndUnchangedRowsRespectOriginalOrdinals() {
+        val drafts = threeDrafts()
+        val plan = checkNotNull(planBatchEdit("第二笔改成二十九块八，第一笔不变。", drafts, accounts))
+        assertNull(plan.error)
+        assertEquals(29.8, plan.drafts[1].amountYuan, 0.0)
+        assertEquals(drafts[0], plan.drafts[0])
+        assertEquals(drafts[2], plan.drafts[2])
+        assertFalse(plan.confirm)
+        assertRejected(planBatchEdit("第二笔改成二十九块八，第二笔不变", drafts, accounts), drafts)
+        assertRejected(planBatchEdit("第一笔不变，第二笔改成12块345", drafts, accounts), drafts)
+        assertRejected(planBatchEdit("第一笔不变，其余确认", drafts, accounts), drafts)
     }
 
     @Test

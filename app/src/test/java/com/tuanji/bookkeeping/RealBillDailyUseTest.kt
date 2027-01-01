@@ -1,6 +1,6 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import com.tuanji.bookkeeping.ai.AiLedgerHarnessBridge
 import com.tuanji.bookkeeping.ai.HarnessExecutionPort
 import com.tuanji.bookkeeping.ai.LocalConversation
@@ -352,7 +352,7 @@ class RealBillDailyUseTest {
         )
         assertEquals(originalCategoryByStable, gateway.transactions.values.filter { it.stableId in expectedOriginals.keys }.associate { it.stableId to it.categoryId })
         val confirmed = AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, checkNotNull(outcome.pendingConfirmation))
-        val receipt = AiDraftPayloadCodec.decodeTextMeta(confirmed.payloadJson)?.harnessReceipt
+        val receipt = AiMessageCodec.decodeTextMeta(confirmed.payloadJson)?.harnessReceipt
         assertEquals("SUCCEEDED", receipt?.status)
         assertEquals(expectedCount, receipt?.affectedCount)
         assertNotNull(receipt?.undoToken)

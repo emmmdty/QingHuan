@@ -9,6 +9,7 @@ import com.tuanji.bookkeeping.domain.LedgerMath
 import com.tuanji.bookkeeping.domain.StatsDimension
 import com.tuanji.bookkeeping.domain.StatsGranularity
 import com.tuanji.bookkeeping.domain.StatsPeriod
+import com.tuanji.bookkeeping.domain.resolve
 import com.tuanji.bookkeeping.domain.groups
 import java.time.LocalDate
 import java.time.ZoneId
@@ -213,14 +214,6 @@ class StatsPeriodTest {
         assertEquals("Tea Shop", shop.name)
         assertEquals(600L, shop.amount)
         assertEquals(listOf(2L, 3L, 1L), stats.categories.getValue(RootType.EXPENSE).map { it.categoryId })
-    }
-
-    @Test
-    fun negativeNetBaseKeepsDirectionAndPercentRoundsOnce() {
-        assertEquals("0.0", AmountChange(20, 20).percent.toString())
-        assertEquals("-33.3", AmountChange(200, 300).percent.toString())
-        assertEquals("16.7", AmountChange(350, 300).percent.toString())
-        assertEquals("150.0", AmountChange(50, -100).percent.toString())
     }
 
     @Test

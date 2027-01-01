@@ -1,6 +1,7 @@
 package com.tuanji.bookkeeping.data.security
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,11 +34,11 @@ class ApiKeyVault(context: Context) {
         if (providerId <= 0L) return
         val trimmed = rawKey.trim()
         if (trimmed.isEmpty()) {
-            prefs.edit().remove(keyName(providerId)).apply()
+            prefs.edit { remove(keyName(providerId)) }
             cache.remove(providerId)
         } else {
             val encoded = KeystoreCrypto.encryptStringToBase64(trimmed)
-            prefs.edit().putString(keyName(providerId), encoded).apply()
+            prefs.edit { putString(keyName(providerId), encoded) }
             cache[providerId] = trimmed
         }
         _version.value = _version.value + 1L
@@ -45,7 +46,7 @@ class ApiKeyVault(context: Context) {
 
     fun deleteKey(providerId: Long) {
         if (providerId <= 0L) return
-        prefs.edit().remove(keyName(providerId)).apply()
+        prefs.edit { remove(keyName(providerId)) }
         cache.remove(providerId)
         _version.value = _version.value + 1L
     }

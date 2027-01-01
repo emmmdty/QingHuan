@@ -21,7 +21,7 @@ internal object QueryTerms {
     private val peak = Regex("花得?最多的?一天|哪天花得?最多|哪一天花得?最多|单日(?:支出|消费)最高")
     private val mean = Regex("平均每笔|每笔平均|笔均")
     private val count = Regex("几笔|几次|多少笔|多少次|笔数")
-    private val detail = Regex("明细|哪些|购买记录|消费记录|账单列表|记录[？?。]?$")
+    private val detail = Regex("明细|哪些|购买记录|消费记录|账单列表|订单(?!号|编号)|记录[？?。]?$")
     private val purchase = Regex("购?买(?:过|的|了)?")
     private const val prefix = "不超过|不少于|不低于|至多|至少|大于|超过|小于|低于|等于|超(?=\\s*[¥￥0-9])"
     private const val suffix = "以上|以下|以内"
@@ -37,10 +37,11 @@ internal object QueryTerms {
     private val afterInterval = Regex("""^\s*(?:的?(?:消费|支出|收入)|有?几笔|花了?多少|$suffix)""")
     private val incompleteNumber = Regex("""\d[\s.,，百千万]+$""")
     private val invalidTail = Regex("""^(?:\s*(?:$suffix|[万千百])|[.,，\s]*\d)""")
-    private val calendar = Regex("""\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?:\d{4}年|去年|今年|前年)(?:\d{1,2}月(?:\d{1,2}[日号])?)?|(?:最近|近)\s*[\d零〇一二两三四五六七八九十百千万]+\s*个?(?:天|周|星期|月|年)|上个月|这个月|上月|本月|上个?(?:星期|礼拜|周)|这周|本周|大前天|前天|昨[天日晚]|今[天日晚]|全年|年度|全部|所有""")
+    private val calendar = Regex("""\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?:\d{4}年|去年|今年|前年)(?:\d{1,2}月(?:\d{1,2}[日号])?)?|(?:最近|近)\s*[\d零〇一二两三四五六七八九十百千万]+\s*个?(?:天|周|星期|月|年)|上个月|这个月|上月|本月|上个?(?:星期|礼拜|周)|这周|本周|大前天|前天|昨[天日晚]|今[天日晚]|全年|年度|(?:全部|所有)(?:历史)?|历史(?:订单|记录|账单|支出|收入|消费)?|以往|过往|(?<![\d.])(?!(?:0?7)-11(?!\d))(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])(?![\d.]|\s*(?:元|块|块钱|个|杯|份|天|小时|折|万|千|笔|次|条|件|张|岁|人))""")
     private val month = Regex("""(?<![\d年近])\d{1,2}月(?!付)""")
     private val correction = Regex("""^(?:不对[，, ]*我说的是|不是[^，,]+[，,]\s*是)""")
     private val dimension = Regex("""(?:按(?:账户|平台)看|再看(?:账户|平台))[？?。]?""")
+    private val queryVerb = Regex("""找一下|找下|找找|搜一下|搜下|搜搜|查查|翻一下|翻找|查一下|查下|查询""")
     fun isCorrection(text: String) = correction.containsMatchIn(text)
     fun isDimension(text: String) = dimension.matches(text)
     fun normalize(text: String, year: Int): String {
@@ -50,8 +51,8 @@ internal object QueryTerms {
     }
 
     // 时间、原单金额、支付渠道和关联人已提取。保留未知名词与数字，交给目录整词匹配。
-    private val request = Regex("查一下|查下|查询|查|帮我|请问|再看|看看|清除筛选|取消筛选|不限制分类|不算|排除|去掉|不含|除去|" +
-        "为什么|上月同期|同期|对比|比较|一共|总共|合计|原单|单笔|金额|明细|(?:分析|复盘|统计|总结)(?:一下)?|报告|预测|收支|结余|" +
+    private val request = Regex("查一下|查下|查询|查|找一下|找下|找找|搜一下|搜下|搜搜|查查|翻一下|翻找|帮我|请问|再看|看看|清除筛选|取消筛选|不限制分类|不算|排除|去掉|不含|除去|" +
+        "为什么|上月同期|同期|对比|比较|一共|总共|合计|原单|单笔|金额|明细|订单|历史|(?:分析|复盘|统计|总结)(?:一下)?|报告|预测|收支|结余|" +
         "最近|近期|消费规律|消费习惯|消费模式|消费趋势|规律|习惯|模式|趋势|结构|分布|情况|账单|开销|花销|" +
         "是什么时候|什么时候|多少钱|多少|几笔|几次|多花|少花|花费|花了|花得|用了|扣了|付了|支付|付款|" +
         "列出来?|记录|哪些|列表|到账|收款|赚了|净支出|消费|花|[，。？?！!、]")
@@ -63,7 +64,8 @@ internal object QueryTerms {
 
     fun dateCount(text: String) = calendar.findAll(text).count()
     fun invalidDate(text: String) =
-        Regex("""\d+月\d+[日号]|(?:^|\D)(?:0|1[3-9]|[2-9]\d)月""").containsMatchIn(text)
+        Regex("""\d{1,2}月(?:0{1,2}[日号]|[3-9]\d[日号]|\d{3,}[日号])|(?:^|\D)(?:0|1[3-9]|[2-9]\d)月""")
+            .containsMatchIn(text)
 
     private val payment = Regex("""(?:实付|花了|付了|支付|消费|支出|收入)\s*[¥￥]?\s*\d""")
     private val channelNames = listOf("微信", "支付宝")
@@ -84,8 +86,9 @@ internal object QueryTerms {
 
     fun isQuery(text: String): Boolean {
         if (isDimension(text) || Regex("^(?:上个?月|本月|今年|去年|上周|[0-9]{1,2}月)(?:房租|餐饮|数码|交通|支出|收入|消费|奶茶|咖啡|工资)$").matches(text)) return true
+        if (calendar.containsMatchIn(text) && Regex("(?:支出|收入|消费|花费|花销|账单|明细|记录)$").containsMatchIn(text)) return true
         val parsed = splitAmount(text) ?: return true
-        if (parsed.amount == null && metric(text) == null && !text.startsWith("再看")) return false
+        if (parsed.amount == null && metric(text) == null && !queryVerb.containsMatchIn(text) && !text.startsWith("再看")) return false
         val rest = amountContext(parsed.rest)
         if (payment.containsMatchIn(rest)) return false
         if (parsed.amount == null && latest.containsMatchIn(text) && AmountExtractor.extract(rest).any { it.cents != null }) return false

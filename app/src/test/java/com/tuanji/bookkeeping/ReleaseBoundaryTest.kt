@@ -24,7 +24,7 @@ class ReleaseBoundaryTest {
         val note = "第一行,引号\"\n2026-01-01,支出,999,另一笔"
         val csv = header + "2026-01-01,支出,30,餐厅,${BillsCsvCodec.escape(note)},7,\r\n" +
             "2026-01-02,退款,5,餐厅,退菜,8,7"
-        val result = preview(ExternalBillImporter.decodeBytesSmart(csv.toByteArray(Charset.forName("GBK"))))
+        val result = preview(BillsCsvCodec.decode(csv.toByteArray(Charset.forName("GBK"))))
         assertEquals(2, result.items.size)
         assertEquals(note, result.items.first().note)
         assertEquals(7L, result.items.first().sourceRecordId)

@@ -1,7 +1,5 @@
 package com.tuanji.bookkeeping.data.repository
 
-import com.tuanji.bookkeeping.ai.MemoryCommandExecutor
-import com.tuanji.bookkeeping.ai.MemoryCommandGateway
 import com.tuanji.bookkeeping.core.model.DraftSource
 import com.tuanji.bookkeeping.data.local.PendingCategories
 import com.tuanji.bookkeeping.data.local.entity.AmortizationItemEntity
@@ -769,8 +767,11 @@ internal class ProjectCapabilityToolExecutor(
 
                 AssetToolAction.LIST_ITEMS -> {
                     val items = port.getAmortizationItems()
+                    val subscriptions = items.filter { it.itemType == AmortizationItemType.SUBSCRIPTION }
+                    val active = subscriptions.count { it.status == AmortizationStatus.ACTIVE }
+                    val counts = "订阅中 $active 项，已停用 ${subscriptions.size - active} 项，耐用物品 ${items.size - subscriptions.size} 项"
                     if (items.isEmpty()) {
-                        return@runSafely succeeded(command, message = "暂无订阅或耐用物品记录", dataSummary = "物品与订阅列表为空")
+                        return@runSafely succeeded(command, message = "暂无订阅或耐用物品记录", dataSummary = counts)
                     }
                     val lines = items.map { item ->
                         val acct = item.accountLabel.takeIf { it.isNotBlank() }?.let { "[$it]" }.orEmpty()
@@ -780,8 +781,8 @@ internal class ProjectCapabilityToolExecutor(
                     }
                     succeeded(
                         command = command,
-                        message = "共查询到 ${items.size} 项订阅/耐用物品",
-                        dataSummary = lines.joinToString("\n")
+                        message = counts,
+                        dataSummary = lines.joinToString("\n", prefix = "$counts\n")
                     )
                 }
 

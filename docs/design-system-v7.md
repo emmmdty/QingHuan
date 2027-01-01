@@ -2,7 +2,7 @@
 
 > 参考 `VoltAgent/awesome-design-md`（Agent 可读设计规范）、W3C WCAG 2.1、Google Material Design 3、Apple HIG 与主流 Android 厂商适配规范，经多轮多模型独立专家交叉评审并全量对齐至 Android 源码定稿。
 > 主题配色与组件以源码 `TuanJiTheme.kt` / `TuanJiComponents.kt` 为唯一事实源。
-> 唯一活原型见 [`design-demos/redesign-v7.html`](../design-demos/redesign-v7.html)（独立源码 [`design-demos/v7/`](../design-demos/v7/)）。
+> [原型构建与验收](../design-demos/README.md#构建与验收) · [原型源码](../design-demos/v7/)
 > 本文所有视觉与交互均受 **Jetpack Compose 可实现性** 约束：每一条规则均对应真实 Android 组件与数据模型，禁止引入浏览器专有但 Compose 无法平滑落地的效果。
 
 ---
@@ -58,7 +58,7 @@
 | **智记（空态/对话/语音/外发预览）** | `AiChatScreen.kt`, `AiChatCards.kt`, `ChatAttachments.kt`, `VoiceAndCameraHelpers.kt` | 快捷短语文字居中，点击区至少 48dp。短句左侧手记和文件，右侧相册和动态键。长句或窄屏时文字独占上方，工具靠左、发送靠右。横屏键盘使窗格过低时收起顶部信息并保留单行编辑。空框显示麦克风，录音时显示停止，有内容时显示发送。多行布局中六行起可展开编辑，收起保留原文和选区。麦克风点按启停，开口前等待 6 秒，说完静音 2 秒自动停。中轴按住听写，松手停止。录音和校正时禁用发送，转写直接出现在输入框。相册点按选图、长按拍照，缩略图和历史图片支持全屏缩放。文件生成的账单先核对。多笔共用入账卡，保留撤销和编辑。**文字与语音转写首次确认后，同一服务商配置下复用授权，扩大上下文范围不再弹窗。智记手选图片和文件每次预览确认。「仅本地处理」走本地解析，0 Token** |
 | **账单 + 详情 + 进阶工具** | `BillsScreen.kt`, `BillsTopBar.kt`, `BillListPreparation.kt`, `RecordDetailSheets.kt`, `BudgetScreens.kt`, `ReviewInboxDialog.kt`, `RecurringAndReceivableDialogs.kt`, `EventScreens.kt`, `TemplateManagerPage.kt` | 空库隐藏全零 Hero 直达记一笔/导入；顶栏 `[账本] [< 12月 >] [日历][搜索][+]`（内容宽 < 390dp、跨年或大字号下切月独立成行以保证 48dp 热区与完整账本/年份）；有数展示实色 Hero（动态周期标题 + 预算入口，金额汇总按实际字宽自动切换纵排防截断）+ Hero 下方 4 项工具条（待核对 / 周期账单 / AA 活动 / 常用模板，历史账本下同样可达） |
 | **记一笔** | `TransactionEditorSheet.kt`, `TransactionEditorDialogs.kt` | 两步渐进交互：新建无预设分类时第 1 步先铺开全部一级分类（不弹键盘）；点选一级进入第 2 步，左上角提供 `←` 返回一级（空草稿按系统返回键自动退回第 1 步），二级分类改为 `78dp` 居中自适应胶囊流（零右侧空白），账本/日期/账户/关联人/更多单行快捷芯片；底部微信式 0dp 贴键盘备注栏（多行原地长高不跳行，右侧一键切回数字键盘）+ 记账心情（**默认「平静」**）+ 主题化键帽计算器键盘 |
-| **统计与多维下钻** | `StatsAndCalendarScreens.kt`、`StatsInsights.kt`、`StatsPeriod.kt` | Android 在 v7 原型基础上扩展。顶栏选择账本或记一笔，周/月/年与支出/收入采用 `TuanJiSegmentedControl`。记账日历整月收入统一 `TuanJiCard`，单日格垂直居中紧凑（`48dp`）。先看收支结余与构成，再看笔数、均值、峰值、上期比较、趋势和单笔排行。扣除侧栏后可用宽度 ≥600dp 时，左栏放周期、汇总与构成，右栏放指标、比较、趋势与排行。空周期只显示引导，换期加载时保留上帧数据。 |
+| **统计与多维下钻** | `StatsAndCalendarScreens.kt`、`StatsInsights.kt`、`StatsPeriod.kt`、`StatsSnapshot.kt` | Android 在 v7 原型基础上扩展。顶栏选择账本或记一笔，周/月/年与支出/收入采用 `TuanJiSegmentedControl`。记账日历整月收入统一 `TuanJiCard`，单日格垂直居中紧凑（`48dp`）。先看收支结余与构成，再看笔数、均值、峰值、上期比较、趋势和单笔排行。扣除侧栏后可用宽度 ≥600dp 时，左栏放周期、汇总与构成，右栏放指标、比较、趋势与排行。空周期只显示引导，换期加载时保留上帧数据。 |
 | **资产（资金/物品/订阅）** | `AssetsAndAmortizationScreen.kt` | 顶栏左侧合并 `资金 / 物品 / 订阅` 文字 Tab + 主题短下划线，右侧「眼睛隐藏金额 + 主色 `+`」；盘点期次改为 `< 本月资产盘点 >` 左右直切（全应用清零 `DropdownMenu`）；3 页统一实色 Hero + `TuanJiSearchBar`；订阅筛选精简为 `全部 / 订阅中 / 已停用`（续费方式作为卡内属性标签），物品与订阅卡金额/日均右对齐填实右侧空间 |
 | **我的** | `ManageAndSettingsScreen.kt` | 顶栏头像+名称+总天数/笔数+`账本总览 ›`；前 4 项高频（自动记账 / AI 与语音 / 账本管理 / 外观主题）改为 **2×2 紧凑卡片**，下方 8 项收拢为 3 组紧凑列表并补齐 1 行短说明；外观主题页 2×2 等高卡下方提供当前主题实时预览；全站统一称「隐私安全」，账单与智记主指标统一称「本月支出」；**严禁出现「今日已记录 N 笔」与杂乱页脚**，版本号归入「关于清欢账本」 |
 | **AI 服务商 + 编辑页 + 更多** | `ManageAndSettingsDialogs.kt` | 顶栏 `< AI 服务商 +`；顶部单行当前服务商摘要卡（无伪用量）；首行「仅本地离线（默认）」可随时切回；在线行**点行切换（无 Key 自动引导进编辑并预选设为默认）+ 右侧独立「编辑」钮**；编辑页支持表单校验、HTTPS 门控、按协议拉取模型、测连通、严格尊重用户默认开关（绝不隐式激活）且仅保存成功后退出；底部直达「更多服务商」与「隐私安全 ›」 |

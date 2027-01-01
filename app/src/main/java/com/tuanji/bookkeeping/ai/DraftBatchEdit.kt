@@ -1,24 +1,13 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.BatchEditPlan
 import com.tuanji.bookkeeping.data.local.entity.PaymentAccountEntity
 import com.tuanji.bookkeeping.domain.FormatUtils
 import com.tuanji.bookkeeping.core.model.MoneyParser
 import com.tuanji.bookkeeping.core.model.MoneyParseResult
 import java.text.Normalizer
 import java.util.Locale
-
-/**
- * 对最近一组草稿的批量计划。只产出修改后的草稿副本：
- * - 金额/账户修改保留原草稿身份与版本，推进 revision；账户修改同时写入目标账户名称与 ID；
- * - 删掉/取消只把 cancelled 置为 true，不从列表移除；
- * - confirm=true 表示用户明确要求把剩余未取消草稿继续确认，入账仍由调用方执行。
- */
-internal data class BatchEditPlan(
-    val drafts: List<AiTransactionDraft>,
-    val confirm: Boolean,
-    val summary: String,
-    val error: String? = null
-)
 
 private const val SEPARATOR_CHARS = "，,。；;！!？?、"
 private const val MAX_AMOUNT_CENTS = MoneyParser.MAX_CENTS
@@ -98,7 +87,9 @@ private val BANK_ALIAS_GROUPS = listOf(
     listOf("浙江农商银行", "浙江农商")
 )
 
-private enum class CommandKind { EDIT, CANCEL, CONFIRM }
+private val KEEP_ROW = Regex("^\\s*(?<target>$TARGET_PATTERN)\\s*(?:保持不变|不变|不动)$MODAL_PATTERN$BOUNDARY_PATTERN")
+private val SPOKEN_TENTHS = Regex("($CHINESE_NUMBER_PATTERN)块([零一二三四五六七八九])毛?$BOUNDARY_PATTERN")
+private enum class CommandKind { EDIT, CANCEL, CONFIRM, KEEP }
 
 private data class RawCommand(
     val kind: CommandKind,
@@ -134,7 +125,7 @@ internal fun planBatchEdit(
     drafts: List<AiTransactionDraft>,
     accounts: List<PaymentAccountEntity>
 ): BatchEditPlan? {
-    val parsed = parseCommands(text)
+    val parsed = parseCommands(SPOKEN_TENTHS.replace(text) { "${it.groupValues[1]}点${it.groupValues[2]}元" })
     val leftover = parsed.leftover
     if (parsed.commands.isEmpty()) {
         return if (leftover != null && looksLikeBatchEditIntent(leftover)) {
@@ -246,11 +237,14 @@ internal fun planBatchEdit(
                 }
             }
 
-            CommandKind.CONFIRM -> Unit
+            CommandKind.CONFIRM, CommandKind.KEEP -> Unit
         }
         touched[resolved.index] = resolved.ordinal
     }
 
+    if (parsed.commands.any { it.kind == CommandKind.KEEP } && (confirmRequested || summaryEntries.isEmpty())) {
+        return reject(drafts, "请单独说明要修改的草稿，未改动或确认任何一笔。")
+    }
     val summaryParts = summaryEntries.sortedBy { it.first }.map { it.second }.toMutableList()
     if (confirmRequested) {
         val remaining = mutableListOf<Int>()
@@ -314,6 +308,9 @@ private fun parseCommands(rawText: String): ParsedCommands {
 }
 
 private fun matchNextCommand(rest: String): CommandMatch? {
+    KEEP_ROW.find(rest)?.let { match ->
+        return CommandMatch(RawCommand(CommandKind.KEEP, target = match.groupValue("target")), match.value.length)
+    }
     CONFIRM_FIRST.find(rest)?.let { match ->
         return CommandMatch(RawCommand(kind = CommandKind.CONFIRM), match.value.length)
     }

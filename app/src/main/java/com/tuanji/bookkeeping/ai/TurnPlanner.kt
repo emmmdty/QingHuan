@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.CatalogAdapters
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
 import com.tuanji.bookkeeping.data.local.entity.LedgerEntity
 import com.tuanji.bookkeeping.data.local.entity.PaymentAccountEntity
@@ -41,9 +42,16 @@ internal object TurnPlanner {
         "退款/报销不计入收入啦～请到对应支出账单的详情页点「退款 / 报销」，关联原支出做冲减，这样真实支出会准确减少。"
 
     /** 草稿取消属于本地账本操作，不能交给外部模型猜测或改写。 */
+    fun cancellationCount(text: String): Int? {
+        val count = Regex("""这([一二两三四五六七八九十\d]+)笔""").find(text.filterNot(Char::isWhitespace))
+            ?.groupValues?.get(1) ?: return null
+        return count.toIntOrNull() ?: "零一二三四五六七八九十".indexOf(count.replace('两', '二'))
+    }
+
     fun isCancelPendingDraftsIntent(text: String): Boolean {
         val compact = text.filterNot(Char::isWhitespace).trimEnd('。', '！', '!')
-        if (compact.isBlank() || compact.contains("筛选")) return false
+        if (compact.isBlank() || compact.contains("筛选") || Regex("(?:别|不要|不想|不用)(?:取消|放弃)").containsMatchIn(compact)) return false
+        if (Regex("""(?:算了[，,]?)?这(?:些|几|[两二三四五六七八九十\d]+)笔(?:草稿)?先?都?(?:别|不要)记了?""").matches(compact)) return true
         val asksCancel = compact.contains("取消") || compact.contains("放弃") || compact.contains("不用了")
         if (!asksCancel) return false
         return compact.contains("草稿") ||
@@ -94,17 +102,30 @@ internal object TurnPlanner {
         return AssetAndSubscriptionParser.parse(userText, todayDate, catalogAccounts, catalogCategories)
     }
 
-    /** 判断文本是否明确在说「收到退款/报销款」（而非先垫付消费）。 */
+    /** 判断文本是否明确在说「收到退款/报销款」（而非先垫付消费或待报销计划）。 */
     fun looksLikeReceivedRefundOrReimbursement(text: String): Boolean {
-        val hasRefund = listOf("退款", "退钱", "退回", "报销", "返现", "退费").any { text.contains(it) }
+        val hasRefund = listOf("退款", "退钱", "退回", "报销", "返现", "退费", "退还", "已退").any { text.contains(it) }
         if (!hasRefund) return false
+        if (Regex("""待报销|要报销|去报销|申请报销|之后报销|以后报销|再报销|没报销|未报销|还没报销""").containsMatchIn(text)) return false
         val hasIncoming = listOf(
-            "收到", "到账", "退回", "退了", "返现", "报了", "报销了", "给报", "已报", "退款", "退钱", "退费", "已退"
+            "收到", "到账", "退回", "退了", "返现", "报了", "报销了", "给报", "已报", "退款", "退钱", "退费", "已退", "报销"
         ).any { text.contains(it) }
         val hasPurchase = listOf(
             "买了", "花了", "消费", "垫付", "支付", "付款", "住宿", "打车", "吃饭", "聚餐", "购物", "充值"
         ).any { text.contains(it) }
         return hasIncoming && !hasPurchase
+    }
+
+    /** 退款/报销由本地确定性匹配原支出并登记冲减，不走在线写作模型或旧的纯引导回复。 */
+    fun isRefundRequest(text: String): Boolean {
+        val trimmed = text.trim()
+        if (Regex("""撤销|取消|假如|假设|如果|申请|还没|没有收到|没收到|未收到|还未|没到账|未到账|待退款|待报销|别退|不要退|退了多少|[?？]|吗[。！!]*$""").containsMatchIn(trimmed)) return false
+        if (Regex("""(?:给我|那笔|这笔|商家)退了\s*[¥￥\d零一二两三四五六七八九十百千万]""").containsMatchIn(trimmed)) return true
+        // “退款到账了吗/退款多少”是查账询问，不是要立即登记冲减。
+        if (Regex("""(?:退款|退费|报销).{0,6}(?:到账)?(?:了)?(?:吗|没|没有)[？?]?$|有没有.{0,6}(?:退款|退费|报销)|(?:退款|退费|报销).{0,4}多少""")
+                .containsMatchIn(trimmed)
+        ) return false
+        return looksLikeReceivedRefundOrReimbursement(text) || IntentClassifier.classify(text) == ParseIntent.REFUND
     }
 
     /**
@@ -135,6 +156,8 @@ internal object TurnPlanner {
         val activeCategories = categories.filter { !it.isArchived }
         val activeAccounts = accounts.filter { !it.isArchived }
         val hadPending = state.pendingDraft != null || state.awaitingAccountCandidates.isNotEmpty()
+        // 退款/报销只做本地原单匹配与登记，不需要把聊天内容发到在线模型。
+        if (!hadPending && isRefundRequest(userText)) return ChatTurnRoute.LOCAL_ONLY
         val resolvedZone = runCatching { ZoneId.of(zoneId) }.getOrElse { ZoneId.systemDefault() }
         val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(resolvedZone).toLocalDate().toString()
         // 本函数在已配置在线模型的路径上使用：资产/订阅、查账和未解析的查账澄清默认交给 AI，
@@ -175,7 +198,7 @@ internal object TurnPlanner {
         val looksLikeAnalysis = AiQueryHeuristics.isAnalysisIntent(userText)
         if (local.outcome.action == DialogueAction.CHAT &&
             !looksLikeAnalysis &&
-            looksLikeReceivedRefundOrReimbursement(userText)
+            isRefundRequest(userText)
         ) {
             return ChatTurnRoute.LOCAL_ONLY
         }

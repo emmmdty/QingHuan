@@ -23,7 +23,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import com.tuanji.bookkeeping.MainActivity
 import com.tuanji.bookkeeping.R
-import com.tuanji.bookkeeping.ai.AccessibilityAiClassification
+import com.tuanji.bookkeeping.domain.AccessibilityAiClassification
 import com.tuanji.bookkeeping.ai.AccessibilityAiClassifier
 import com.tuanji.bookkeeping.ai.AccessibilityScreenshotExtraction
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase

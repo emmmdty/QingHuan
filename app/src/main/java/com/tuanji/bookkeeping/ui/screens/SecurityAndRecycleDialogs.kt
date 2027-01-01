@@ -56,8 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.tuanji.bookkeeping.ai.AiSendScope
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScope
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.data.local.entity.EventWithDetails
 import com.tuanji.bookkeeping.data.local.entity.TransactionWithDetails
 import com.tuanji.bookkeeping.data.model.RootType

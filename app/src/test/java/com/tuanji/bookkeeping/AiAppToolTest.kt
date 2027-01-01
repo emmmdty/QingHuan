@@ -1,7 +1,7 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import com.tuanji.bookkeeping.ai.AiAppTool
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.PreTurnDecision
 import com.tuanji.bookkeeping.ai.TurnPlanner
 import kotlinx.serialization.json.buildJsonObject
@@ -11,11 +11,23 @@ import org.junit.Test
 import java.time.YearMonth
 
 class AiAppToolTest {
+    @Test fun colloquialRequestsStayWithinTheRequestedSettings() {
+        assertEquals("NOTIFICATIONS", AiAppTool.page("打开通知捕获设置"))
+        assertEquals("HISTORY", AiAppTool.page("怎么找我以前跟你聊过的对话？"))
+        assertEquals("PROVIDERS", AiAppTool.page("换个AI服务商，我想自己填接口"))
+        assertEquals("IMPORT", AiAppTool.page("我想把微信账单文件导进来"))
+        assertEquals("DATA", AiAppTool.page("把全部账单导成表格"))
+        assertEquals("SECURITY", AiAppTool.page("把资产数字先藏起来"))
+        assertEquals("true", command("把资产数字先藏起来", "HIDE_ASSETS", "true")?.value)
+        assertNull(command("别把资产数字藏起来", "HIDE_ASSETS", "true"))
+        assertNull(AiAppTool.page("帮我记一笔通知捕获测试午餐25"))
+    }
+
     private fun command(prompt: String, action: String, value: String) =
         AiAppTool.decode(buildJsonObject {
             put("action", action)
             put("value", value)
-        }, prompt, YearMonth.of(2026, 12), null)?.let { AiDraftPayloadCodec.decodeTextMeta(it.payloadJson)?.appAction }
+        }, prompt, YearMonth.of(2026, 12), null)?.let { AiMessageCodec.decodeTextMeta(it.payloadJson)?.appAction }
 
     @Test fun clearBoundarySurvivesReloadAndDoesNotForwardOldMessages() {
         val turns = listOf("旧任务", "分隔", "新任务").mapIndexed { index, content ->
@@ -23,7 +35,7 @@ class AiAppToolTest {
                 content = content,
                 role = if (index == 1) com.tuanji.bookkeeping.data.model.ChatRole.ASSISTANT
                     else com.tuanji.bookkeeping.data.model.ChatRole.USER,
-                payloadJson = if (index == 1) AiDraftPayloadCodec.encodeTextMeta(
+                payloadJson = if (index == 1) AiMessageCodec.encodeTextMeta(
                     com.tuanji.bookkeeping.ai.AiTextMessagePayload(contextReset = true)) else null
             )
         }
@@ -45,7 +57,7 @@ class AiAppToolTest {
         val pair = listOf(
             com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity(
                 role = com.tuanji.bookkeeping.data.model.ChatRole.USER, content = "将两个分期账户合并保留到主卡",
-                payloadJson = AiDraftPayloadCodec.encodeTextMeta(com.tuanji.bookkeeping.ai.AiTextMessagePayload(localOnly = true))),
+                payloadJson = AiMessageCodec.encodeTextMeta(com.tuanji.bookkeeping.ai.AiTextMessagePayload(localOnly = true))),
             com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity(
                 role = com.tuanji.bookkeeping.data.model.ChatRole.ASSISTANT, content = "合并未执行，请确认")
         )
@@ -76,6 +88,11 @@ class AiAppToolTest {
 
     @Test fun pendingDraftCancellationStaysLocalAndAvoidsFilterCommands() {
         assertTrue(TurnPlanner.isCancelPendingDraftsIntent("取消这两笔草稿"))
+        assertTrue(TurnPlanner.isCancelPendingDraftsIntent("算了，这三笔先都别记了。"))
+        assertEquals(3, TurnPlanner.cancellationCount("算了，这三笔先都别记了。"))
+        assertEquals(2, TurnPlanner.cancellationCount("取消这两笔草稿"))
+        assertFalse(TurnPlanner.isCancelPendingDraftsIntent("别取消，继续记账"))
+        assertFalse(TurnPlanner.isCancelPendingDraftsIntent("别取消这两笔草稿"))
         assertTrue(TurnPlanner.isCancelPendingDraftsIntent("放弃这些账"))
         assertFalse(TurnPlanner.isCancelPendingDraftsIntent("取消筛选"))
         assertFalse(TurnPlanner.isCancelPendingDraftsIntent("取消这笔已入账账单"))

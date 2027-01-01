@@ -11,8 +11,8 @@ import com.tuanji.bookkeeping.ai.AiQueryHeuristics
 import com.tuanji.bookkeeping.ai.AiRawDraft
 import com.tuanji.bookkeeping.ai.TextConsent
 import com.tuanji.bookkeeping.ai.AiRequestPolicy
-import com.tuanji.bookkeeping.ai.AiSendScope
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScope
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.AiTurnRouter
 import com.tuanji.bookkeeping.ai.ChatTurnRoute
 import com.tuanji.bookkeeping.ai.LlmHistoryTurn
@@ -38,6 +38,15 @@ import org.junit.Test
 
 /** A10：在线发送范围、最小化提示词、候选草稿与离线/拒绝门控的纯 JVM 测试（T07/T09）。 */
 class A10AiRequestPolicyTest {
+    @Test
+    fun paymentAccountNamesAreNotPaymentInstructions() {
+        assertNull(AiTurnRouter.blockedReason("帮我看下我账本里有多少个支付账户，别列出账号和名字。"))
+        assertNull(AiTurnRouter.blockedReason("帮我新建一个支付账户叫饭卡"))
+        for (text in listOf("帮我支付30元", "请给小王转账", "现在帮我付款", "帮我用支付账户支付50元")) {
+            assertTrue(text, AiTurnRouter.blockedReason(text) != null)
+        }
+    }
+
 
     @Test fun providerNoticeIsOneTimeUnifiedAndBoundToProviderIdentity() {
         val notice = TextConsent.forProviderNotice(provider)

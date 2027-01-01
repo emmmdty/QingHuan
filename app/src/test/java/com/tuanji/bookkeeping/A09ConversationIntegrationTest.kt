@@ -1,6 +1,6 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.ai.AnalyticsQueryEngine
 import com.tuanji.bookkeeping.ai.LocalBookkeepingParser
 import com.tuanji.bookkeeping.ai.LocalConversation

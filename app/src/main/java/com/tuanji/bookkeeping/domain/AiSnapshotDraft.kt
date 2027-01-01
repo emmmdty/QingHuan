@@ -1,9 +1,8 @@
-package com.tuanji.bookkeeping.ai
+package com.tuanji.bookkeeping.domain
 
 import com.tuanji.bookkeeping.data.local.entity.PaymentAccountEntity
 import com.tuanji.bookkeeping.data.local.entity.SnapshotPeriodWithEntries
 import com.tuanji.bookkeeping.data.model.AccountGroupType
-import com.tuanji.bookkeeping.domain.DraftSnapshotEntry
 import com.tuanji.bookkeeping.engine.bookkeeping.AccountMatcher
 import kotlinx.serialization.Serializable
 import java.time.LocalDate

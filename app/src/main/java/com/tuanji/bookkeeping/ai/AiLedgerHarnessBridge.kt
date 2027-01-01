@@ -1,5 +1,11 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiDraftPayload
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSnapshotDraft
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
+import com.tuanji.bookkeeping.domain.plusTokens
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.local.entity.AiProviderEntity
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
@@ -94,7 +100,9 @@ data class PendingHarnessCommand(
 
 data class HarnessBridgeOutcome(
     val message: AiChatMessageEntity,
-    val pendingConfirmation: PendingHarnessCommand? = null
+    val pendingConfirmation: PendingHarnessCommand? = null,
+    /** 只读查询轮次里模型没有调用任何账本工具就返回 final，交由本地确定性查询兜底。 */
+    val answeredWithoutTools: Boolean = false
 )
 
 /** 最小执行端口，解耦 Room/Repository 与纯 JVM 端到端测试。 */
@@ -130,7 +138,7 @@ internal object AiLedgerHarnessBridge {
     )
     private val memoryKeywordRegex = Regex("""习惯|记忆|别名|偏好|词典|映射规则""")
     private val deleteTxRegex = Regex(
-        """(?:把|将).{1,40}(?:移入回收站|扔进回收站|删掉|删除|删了)|(?:^|(?:帮我|请|麻烦)\s*)(?:移入回收站|删掉|删除|移除).{1,40}"""
+        """(?:把|将).{1,40}(?:移[入到]回收站|扔进回收站|删掉|删除|删了)|(?:^|(?:帮我|请|麻烦)\s*)(?:移[入到]回收站|删掉|删除|移除).{1,40}"""
     )
     private val restoreTxRegex = Regex(
         """(?:从回收站)?恢复.{0,24}(?:账单|流水|消费|支出|收入|记录|那笔|这笔|刚才|删掉|删除)|(?:把|将).{1,30}(?:从回收站)?恢复"""
@@ -172,17 +180,17 @@ internal object AiLedgerHarnessBridge {
     private val incrementUseRegex = Regex("""^(?:帮我|请)?(?:把|给)?(.+?)(?:的)?(?:使用次数加一|使用次数\+1|用了一次|使用了一次|记录使用一次|打卡一次)[。！!]*$""")
     private val createCatalogRegex = Regex("""(?:新建|新增|添加|创建)(?:一个|个)?\s*(支出|收入|不计收支)?\s*(分类|账本|支付账户|账户|消费平台|平台|关联人)\s*[：:\s「『"']*(.+?)[」』"'。！!]*$""")
     private val archiveCatalogRegex = Regex("""(?:归档|停用)\s*(分类|账本|支付账户|账户|消费平台|平台|关联人)\s*[：:\s「『"']*(.+?)[」』"'。！!]*$""")
-    private val accountMergeRegex = Regex("""(?:合并|合成).{0,80}(?:账户|银行卡|卡片|万事达|储蓄卡|信用卡|分期|保留到)|(?:账户|银行卡|卡片|分期).{0,80}(?:合并|合成|都改为|都改成)""")
+    private val accountMergeRegex = Regex("""(?:合并|合成).{0,80}(?:账户|银行卡|卡片|万事达|储蓄卡|信用卡|分期|保留到)|(?:账户|银行卡|卡片|分期).{0,80}(?:合并|合成|都改为|都改成)|把.{1,20}卡并到.{1,20}卡""")
 
     /** 口头确认只能继续生成账户合并预览，永远不能代替原生确认。 */
     internal fun resumeMerge(text: String, messages: List<AiChatMessageEntity>): String? {
         if (text.trim().trimEnd('。', '！', '!') !in setOf("确认", "是的", "确定", "对", "继续")) return null
         val reply = messages.lastOrNull() ?: return null
         val request = messages.getOrNull(messages.lastIndex - 1) ?: return null
-        if (AiDraftPayloadCodec.decodeTextMeta(request.payloadJson)?.let { it.localOnly || it.document } == true) return null
+        if (AiMessageCodec.decodeTextMeta(request.payloadJson)?.let { it.localOnly || it.document } == true) return null
         if (request.role != ChatRole.USER || reply.role != ChatRole.ASSISTANT || request.sessionId != reply.sessionId ||
             !accountMergeRegex.containsMatchIn(request.content) || reply.payloadType != ChatPayloadType.TEXT) return null
-        val meta = AiDraftPayloadCodec.decodeTextMeta(reply.payloadJson)
+        val meta = AiMessageCodec.decodeTextMeta(reply.payloadJson)
         if (meta?.contextReset == true || meta?.harnessReceipt?.status in setOf("SUCCEEDED", "REQUIRES_CONFIRMATION")) return null
         if ("合并" !in reply.content || !Regex("未执行|是否|请确认|请指定|请提供|保留哪").containsMatchIn(reply.content)) return null
         return "请合并支付账户，仅生成预览供我核对。原始要求：" + request.content
@@ -191,11 +199,47 @@ internal object AiLedgerHarnessBridge {
     private val targetSplitRegex = Regex("""(?:改成|改为|改到|修改为|更新为|写成|设为|归类为|归到|调成)\s*(.+)$""")
     private val expectedCountRegex = Regex("""([一二两三四五六七八九十\d]+)\s*[笔条次]""")
 
+    // 先约束操作对象，避免把“加个订阅”“存个模板”当成单笔消费。
+    private enum class SpokenAction(val pattern: Regex) {
+        EDIT_BILL(Regex("""(?:把|将).{0,30}(?:刚才|刚刚|上一笔|那笔|这笔).{0,16}改[成为].{1,14}(?:块|元|毛)""")),
+        MOVE_TO_TRASH(Regex("""移到回收站""")),
+        SKIP(Regex("""(?:本期|这期|这一期).{0,4}跳过""")),
+        CANCEL_SCHEDULE(Regex("""取消.{0,32}(?:每月|每个月|每周|每年).{0,20}(?:规则|周期账单)""")),
+        ARCHIVE(Regex("""(?:挪|移|放)(?:到|入|进)历史账本|账本(?:挪|移|放)(?:到|入|进)历史里""")),
+        SUBSCRIPTION(Regex("""(?:加|建|新建|新增|添加|创建)一?个?订阅""")),
+        ITEM(Regex("""(?:加到|放到|录入|添加到)(?:我的)?(?:耐用)?物品|(?:添加|加|新建)一?个?耐用品""")),
+        USE(Regex("""(?:使用|用的)次数(?:再)?加[一1]""")),
+        SCHEDULE(Regex("""(?:建|设|加)一?个(?:周期|定期)(?:账单|规则)""")),
+        TEMPLATE(Regex("""(?:存|建|加)一?个.{0,20}模板|存成(?:常用)?模板""")),
+        APPLY(Regex("""用.{1,20}模板记一笔""")),
+        EVENT(Regex("""(?:建|开|发起)一?个[Aa]{2}活动""")),
+        CATALOG(Regex("""(?:开|建|加)一?个(?:叫.{1,20}的)?新?(?:账本|消费平台|支付账户|关联人)"""));
+
+        fun allows(command: LedgerToolCommand) = when (this) {
+            EDIT_BILL -> command is UpdateTransactionCommand
+            MOVE_TO_TRASH -> command is DeleteToTrashCommand
+            SKIP -> command is ManageRecurringCommand && command.action == RecurringToolAction.SKIP_DUE
+            CANCEL_SCHEDULE -> command is ManageRecurringCommand && command.action == RecurringToolAction.CANCEL
+            ARCHIVE -> command is ManageCatalogCommand && command.kind == CatalogToolKind.LEDGER && command.action == CatalogToolAction.ARCHIVE
+            SUBSCRIPTION, ITEM -> command is ManageAssetCommand && command.action == AssetToolAction.CREATE_ITEM &&
+                command.itemType == (if (this == SUBSCRIPTION) "SUBSCRIPTION" else "DURABLE_ASSET")
+            USE -> command is ManageAssetCommand && command.action == AssetToolAction.INCREMENT_USE
+            SCHEDULE -> command is ManageRecurringCommand && command.action == RecurringToolAction.CREATE
+            TEMPLATE -> command is ManageTemplateCommand && command.action == TemplateToolAction.CREATE
+            APPLY -> command is ManageTemplateCommand && command.action == TemplateToolAction.APPLY
+            EVENT -> command is ManageEventCommand && command.action == EventToolAction.CREATE
+            CATALOG -> command is ManageCatalogCommand && command.action == CatalogToolAction.CREATE
+        }
+    }
+
+    private fun spokenAction(text: String) = SpokenAction.entries.firstOrNull { it.pattern.containsMatchIn(text) }
+
     fun isHarnessIntent(userText: String, hasPendingDraft: Boolean): Boolean {
         if (AssetSnapshotTextParser.isRequest(userText) || accountMergeRegex.containsMatchIn(userText)) return true
         if (hasPendingDraft) return false
         val text = userText.trim()
         if (text.isEmpty()) return false
+        if (spokenAction(text) != null || Regex("不同渠道.{0,20}对不上|多少个支付账户|有几个常用模板").containsMatchIn(text)) return true
         if (purgeTrashRegex.containsMatchIn(text) ||
             bulkActionRegex.containsMatchIn(text) ||
             baBulkEditRegex.containsMatchIn(text) ||
@@ -365,7 +409,7 @@ internal object AiLedgerHarnessBridge {
                     role = ChatRole.ASSISTANT,
                     content = "外部 AI 未开启，本次未执行。可在「AI 与语音」中开启，或主动改用本地指令。",
                     payloadType = ChatPayloadType.TEXT,
-                    payloadJson = AiDraftPayloadCodec.encodeTextMeta(meta)
+                    payloadJson = AiMessageCodec.encodeTextMeta(meta)
                 )
             )
         }
@@ -450,7 +494,7 @@ internal object AiLedgerHarnessBridge {
             role = ChatRole.ASSISTANT,
             content = text,
             payloadType = ChatPayloadType.TEXT,
-            payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(harnessReceipt = receipt))
+            payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(harnessReceipt = receipt))
         )
     }
 
@@ -527,6 +571,7 @@ internal object AiLedgerHarnessBridge {
         val appOnly = AiAppTool.page(userText) != null
         val mergeOnly = accountMergeRegex.containsMatchIn(userText)
         val snapshotOnly = AssetSnapshotTextParser.isRequest(userText)
+        val requestedAction = spokenAction(userText)
         val explicitWrite = !readOnly && requestsChange(userText)
         val multiAction = Regex("然后|再把|再将|并且|同时|顺便|接着|(?:再|并|以及|和|[，,；;、])(?:帮我)?(?:改|新建|建|更新|添加|删|移|清|恢复|撤销|设置|合并)").containsMatchIn(userText)
         var lastScope = ""
@@ -590,12 +635,14 @@ internal object AiLedgerHarnessBridge {
                                     ?: "已完成整本整理检查。"
                             },
                             payloadType = ChatPayloadType.TEXT,
-                            payloadJson = AiDraftPayloadCodec.encodeTextMeta(meta)
-                        )
+                            payloadJson = AiMessageCodec.encodeTextMeta(meta)
+                        ),
+                        answeredWithoutTools = readOnly && lastResult == null
                     )
                 }
                 is ModelEnvelope.ToolCall -> {
                     if (envelope.tool == "MANAGE_APP") {
+                        if (requestedAction != null) return onlineFailure()
                         if (staged.isNotEmpty() || lastResult != null || readOnly || multiAction || mergeOnly || snapshotOnly) return onlineFailure()
                         val month = java.time.YearMonth.from(java.time.Instant.ofEpochMilli(nowMillis).atZone(ZoneId.of(zoneId)))
                         val reply = AiAppTool.decode(envelope.args, userText, month, totalUsage)
@@ -617,6 +664,10 @@ internal object AiLedgerHarnessBridge {
                     }
                     if (command.risk != LedgerOperationRisk.READ_ONLY && !explicitWrite) {
                         return buildErrorOutcome("本次请求未授权修改，未写入任何数据。", totalUsage)
+                    }
+                    if (command.risk != LedgerOperationRisk.READ_ONLY && requestedAction != null &&
+                        (!requestedAction.allows(command) || staged.isNotEmpty())) {
+                        return buildErrorOutcome("操作与请求不一致，未执行更改。请单独说明要处理的项目。", totalUsage)
                     }
                     if (command is ManageAssetCommand && command.action == AssetToolAction.CREATE_SNAPSHOT)
                         return modelSnapshots(envelope.args, today, totalUsage)
@@ -658,7 +709,7 @@ internal object AiLedgerHarnessBridge {
                                 role = ChatRole.ASSISTANT,
                                 content = "${challenge.title}：${challenge.summary}",
                                 payloadType = ChatPayloadType.TEXT,
-                                payloadJson = AiDraftPayloadCodec.encodeTextMeta(
+                                payloadJson = AiMessageCodec.encodeTextMeta(
                                     AiTextMessagePayload(usage = totalUsage, harnessReceipt = receipt)
                                 )
                             ),
@@ -684,7 +735,7 @@ internal object AiLedgerHarnessBridge {
                 role = ChatRole.ASSISTANT,
                 content = formatToolReply(fallback, defaultSuccess = "已完成本轮工具执行，请核对下方回执。", defaultFail = "操作未执行。"),
                 payloadType = ChatPayloadType.TEXT,
-                payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = totalUsage, harnessReceipt = receipt))
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = totalUsage, harnessReceipt = receipt))
             )
         )
     }
@@ -699,6 +750,16 @@ internal object AiLedgerHarnessBridge {
 
     private fun requestsChange(text: String): Boolean {
         if (Regex("请勿|不要|不准|不用|别帮|暂不|怎么|如何|是否|能否|[？?]|吗[。！]?$").containsMatchIn(text)) return false
+        val action = spokenAction(text)
+        if (action != null) {
+            // 创建计划不代表今天就消费了。只允许排除即时扣款的补充说明。
+            val request = if (action == SpokenAction.SCHEDULE || action == SpokenAction.TEMPLATE) {
+                text.replace(Regex("[，,]别(?:现在|直接|今天|就)*(?:扣钱|扣款|记成今天的消费|入账)[。！! ]*$"), "")
+            } else text
+            return !Regex("别|不(?!变)|假如|如果|举例|假设|先看|试算").containsMatchIn(request) &&
+                (action == SpokenAction.CANCEL_SCHEDULE || !request.contains("取消"))
+        }
+        if (accountMergeRegex.containsMatchIn(text) && text.contains("并到")) return !text.contains("别")
         return AssetSnapshotTextParser.isRequest(text) || Regex(
             "改成|改为|改到|调整|修改|更新|清空|删除|删了|删掉|移除|移入|扔进|清除|恢复|合并|合成|撤销|归类|归到|新增|添加|新建|创建|建[个一]|记录|记一|记入|设置|设为|建.*分类|归档|停用|使用一次|打卡|加一|跳过|确认|发起|结清|结算|套用|应用模板|回滚|还原|重命名|重写|保存.*快照|购买"
         ).containsMatchIn(text)
@@ -762,7 +823,7 @@ internal object AiLedgerHarnessBridge {
                 status = "REQUIRES_CONFIRMATION", scopeLabel = title, affectedCount = count)
             return HarnessBridgeOutcome(
                 AiChatMessageEntity(role = ChatRole.ASSISTANT, content = "待确认，尚未执行\n$summary",
-                    payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = usage, harnessReceipt = receipt))),
+                    payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = usage, harnessReceipt = receipt))),
                 PendingHarnessCommand(session, command, challenge, chatSessionId, commands.takeIf { it.size > 1 }.orEmpty())
             )
         }
@@ -1019,7 +1080,7 @@ internal object AiLedgerHarnessBridge {
                             role = ChatRole.ASSISTANT,
                             content = "在「$scope」下没有找到符合条件的有效账单，未做任何修改。",
                             payloadType = ChatPayloadType.TEXT,
-                            payloadJson = AiDraftPayloadCodec.encodeTextMeta(
+                            payloadJson = AiMessageCodec.encodeTextMeta(
                                 AiTextMessagePayload(harnessReceipt = toReceiptMeta(queryResult, scope))
                             )
                         )
@@ -1052,7 +1113,7 @@ internal object AiLedgerHarnessBridge {
                                 role = ChatRole.ASSISTANT,
                                 content = "$clarifyReason\n$previewLines",
                                 payloadType = ChatPayloadType.TEXT,
-                                payloadJson = AiDraftPayloadCodec.encodeTextMeta(meta)
+                                payloadJson = AiMessageCodec.encodeTextMeta(meta)
                             )
                         )
                     }
@@ -1170,7 +1231,7 @@ internal object AiLedgerHarnessBridge {
                         role = ChatRole.ASSISTANT,
                         content = "$clarifyReason\n$previewLines",
                         payloadType = ChatPayloadType.TEXT,
-                        payloadJson = AiDraftPayloadCodec.encodeTextMeta(meta)
+                        payloadJson = AiMessageCodec.encodeTextMeta(meta)
                     )
                 )
             }
@@ -1186,6 +1247,17 @@ internal object AiLedgerHarnessBridge {
             "纯离线模式支持「账本自检」「创建安全快照」「查看分类/账本/账户/模板/周期账单/订阅/AA活动」「套用模板 <名称>」「<物品>使用次数加一」「把上周三笔打车改成交通」「把今天某笔账单删掉」「清空回收站」等确定性指令；更复杂的多步骤管理请配置在线 AI 模型或在对应功能页操作。",
             null
         )
+    }
+
+    internal suspend fun executeLocalCommandOutcome(
+        port: HarnessExecutionPort,
+        session: LedgerHarnessSession,
+        command: LedgerToolCommand,
+        chatSessionId: Long,
+        defaultScope: String
+    ): HarnessBridgeOutcome {
+        val result = port.execute(session, command)
+        return buildCapabilityOutcome(result, command, session, chatSessionId, defaultScope)
     }
 
     private fun buildCapabilityOutcome(
@@ -1209,7 +1281,7 @@ internal object AiLedgerHarnessBridge {
                 role = ChatRole.ASSISTANT,
                 content = content,
                 payloadType = ChatPayloadType.TEXT,
-                payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = usage, harnessReceipt = receipt))
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = usage, harnessReceipt = receipt))
             ),
             pendingConfirmation = challenge?.let { PendingHarnessCommand(session, command, it, chatSessionId) }
         )
@@ -1290,7 +1362,7 @@ internal object AiLedgerHarnessBridge {
                 role = ChatRole.ASSISTANT,
                 content = message,
                 payloadType = ChatPayloadType.TEXT,
-                payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = usage, retrySuggested = true))
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = usage, retrySuggested = true))
             )
         )
 
@@ -1379,10 +1451,13 @@ internal object AiLedgerHarnessBridge {
             2) 结束回复：{"type":"final","reply":"简明中文总结（仅陈述本机回执中的真实结果）"}
             可用工具与 args（金额统一按分 amountCents，日期 yyyy-MM-dd）：
             - QUERY_LEDGER: {"startDate":"yyyy-MM-dd","endDate":"yyyy-MM-dd","rootKind":"EXPENSE|INCOME|EXCLUDED","keyword":"...","categoryIds":[1],"paymentAccountId":1,"platformId":1,"ledgerId":1,"minOriginalCents":0,"maxOriginalCents":100000,"expectedCount":3,"sampleLimit":20,"mode":"AUTO|AGGREGATE_ONLY|CANDIDATE_ROWS|SNAPSHOT_SUMMARY"}
-            QUERY_LEDGER 的 keyword（或 merchantKeyword）会同时模糊匹配商户与备注；不传 keyword 则按时间/分类/账户/平台返回记录。查某类商品、明细或需根据备注甄别记录时，先用 CANDIDATE_ROWS（sampleLimit 可设为 20）读取真实流水，必要时结合 MANAGE_ASSET(LIST_ITEMS) 查耐用物品，再依据返回的真实日期、金额、商户和备注甄别回答。
+            QUERY_LEDGER 的 startDate/endDate 可省略；省略表示查询全部历史记录。用户说“历史/全部/所有/以前”或没有提到时间时，不要默认只查本月，也不要自行缩窄日期；仅当用户明确说本月、上月、某年某月或具体起止日期时才传日期。不确定就按全量查。
+            QUERY_LEDGER 的 keyword（或 merchantKeyword）会同时模糊匹配商户与备注；不传 keyword 则按时间/分类/账户/平台返回记录。查某类商品、某家商户的历史订单、明细或需根据备注甄别记录时，必须调用 QUERY_LEDGER（先用 CANDIDATE_ROWS，sampleLimit 可设为 20）读取真实流水，必要时结合 MANAGE_ASSET(LIST_ITEMS) 查耐用物品，再依据返回的真实日期、金额、商户和备注回答；不得只让用户自己到账本里查看，不得仅凭关键词猜金额或笔数。候选行里 isOffset=true 是退款/报销冲减，不是原支出；统计净额已自动扣减冲减。
+            每轮查询以当前用户输入为准：只有“那上周呢”“再看看交通”这类明显追问才沿用上一轮条件；新问题不要带入上一轮的商户关键词、分类或时间过滤。日期必须是真实存在的 yyyy-MM-dd；用户给的日期不存在时不要编造日期去查，返回 final 请用户确认具体日期。
             - MANAGE_APP: {"action":"OPEN","value":"${AiAppTool.pages.keys.joinToString("|")}"} 打开应用设置或引导用户手工授权。明确要求切换主题时 action=SET_THEME 且 value=云岫玉露|玄天星象|素笺道卷|青碧琉璃。设置本月总预算用 SET_BUDGET，value 为元的数字字符串。隐藏资产金额用 HIDE_ASSETS，value="true"。其他设置只打开对应页面，不能代替授权或称已修改。
             - GET_TRANSACTION: {"stableId":"..."}
-            - CREATE_TRANSACTION: {"draftId":"...","rootKind":"EXPENSE|INCOME|EXCLUDED","amountCents":2800,"occurredDate":"yyyy-MM-dd","categoryId":1,"merchant":"...","note":"...","ledgerIds":[1],"paymentAccountId":1,"platformId":1,"personId":1}
+            - CREATE_TRANSACTION: {"draftId":"...","rootKind":"EXPENSE|INCOME|EXCLUDED","amountCents":2800,"occurredDate":"yyyy-MM-dd","categoryId":1,"merchant":"...","note":"...","ledgerIds":[1],"paymentAccountId":1,"platformId":1,"personId":1,"offsetTargetStableId":"原支出stableId","offsetKind":"REFUND|REIMBURSEMENT"}
+            收到退款/报销时：先用 QUERY_LEDGER（rootKind=EXPENSE、keyword=商户或商品、不传日期或按用户明确时间、mode=CANDIDATE_ROWS、sampleLimit=20）查找未删除且 isOffset=false 的原支出；命中唯一或用户已明确指定原单后，用 CREATE_TRANSACTION 登记冲减（rootKind=EXPENSE、amountCents=退款/报销金额、occurredDate=到账日（未说明用今天）、offsetTargetStableId=原支出 stableId、offsetKind=REFUND 或 REIMBURSEMENT，categoryId/merchant 等可留空由本机沿用原单）。原单不唯一或找不到时必须返回 final 列候选或请用户补充商户/日期，严禁乱猜；不要只回复“去详情页点退款”。
             - UPDATE_TRANSACTION: {"target":{"stableId":"...","expectedRowDigest":"..."},"patch":{"categoryId":2,"amountCents":3000,"merchant":"...","note":"..."}}
             用户要求将符合条件的全部流水归到某分类时，必须先 QUERY_LEDGER，再发 BULK_EDIT。不得在分类修改前返回 final，不允许用文字代替调用；若目录缺失先调用 MANAGE_CATALOG(LIST,CATEGORY)。
             - BULK_EDIT: {"useLastQuery":true,"patch":{"categoryName":"目标分类原名"}}。对本轮最后一次完整候选集全部操作时使用 useLastQuery，无需抄写摘要。部分行只传 targets 数组，每项含 stableId、expectedRowDigest。批量必经本机确认。
@@ -1398,6 +1473,7 @@ internal object AiLedgerHarnessBridge {
             回复中的金额必须直接引用回执中的 amountYuan / netAmountYuan，不要自行把 amountCents 除以 100 换算。
             账户是储蓄卡还是信用卡、是否计入负债，严格以 MANAGE_CATALOG(LIST, ACCOUNT) 返回的用户设置为准，绝不按 Visa/万事达等卡组织品牌擅自推断。
             - MANAGE_ASSET: {"action":"LIST_SNAPSHOTS|CREATE_SNAPSHOT|LIST_ITEMS|CREATE_ITEM|UPDATE_ITEM|INCREMENT_USE|DELETE_ITEM","itemType":"SUBSCRIPTION|DURABLE_ASSET","name":"...","amountCents":14500,"cycleDays":30,"startDateIso":"yyyy-MM-dd","categoryLabel":"...","accountLabel":"...","autoRenew":true,"note":"...","snapshotEntries":{"微信零钱":500000}}
+            用户要求加订阅或把购买的东西加到物品里，用 MANAGE_ASSET 的 CREATE_ITEM。登记模板、周期规则、AA 活动分别用对应管理工具，不能因句子带有金额改记普通流水。查询订阅数量以本机回执的订阅中、已停用计数为准，不根据耐用物品数量推断实际扣费。
             创建盘点时从口述、列表、混合文字中提取全部日期和账户。一次返回 {"action":"CREATE_SNAPSHOT","periods":[{"startDateIso":"2026-11-20","snapshotEntries":{"微信":1234,"Visa":266},"totalCents":1500},{"startDateIso":"2026-12-01","snapshotEntries":{"微信":100,"Visa":"沿用"}}]}。所有余额和合计均为整数分。今天使用 $today。尾号只辅助辨认账户，不是金额。补充说明两种名称指同一卡时只列一个账户。其余为零表示未列出的账户，不要生成名为“其余”或“其他”的虚拟账户。只有用户明确提供合计时才填 totalCents，沿用上期写字符串“沿用”。未提供的合计省略该字段，沿用指上期同一账户。只生成待核对草稿，不调用流水工具。
             - MANAGE_RECURRING: {"action":"LIST|CREATE|CONFIRM_DUE|SKIP_DUE|CANCEL","name":"...","amountCents":300000,"frequency":"DAILY|WEEKLY|MONTHLY|YEARLY","intervalDays":30,"variableAmount":false,"categoryName":"...","accountLabel":"...","note":"..."}
             - MANAGE_TEMPLATE: {"action":"LIST|CREATE|APPLY|DELETE","name":"...","amountCents":3000,"rootKind":"EXPENSE|INCOME|EXCLUDED","categoryName":"...","merchant":"...","accountName":"...","note":"..."}
@@ -1519,7 +1595,9 @@ internal object AiLedgerHarnessBridge {
                             transferAccountId = p["transferAccountId"]?.jsonPrimitive?.longOrNull,
                             platformId = p["platformId"]?.jsonPrimitive?.longOrNull,
                             personId = p["personId"]?.jsonPrimitive?.longOrNull,
-                            offsetTargetStableId = p["offsetTargetStableId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                            offsetTargetStableId = p["offsetTargetStableId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+                            offsetKind = (p["offsetKind"] ?: args["offsetKind"])
+                                ?.jsonPrimitive?.contentOrNull?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
                         )
                     )
                 }

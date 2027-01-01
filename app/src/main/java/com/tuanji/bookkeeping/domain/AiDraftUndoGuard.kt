@@ -1,4 +1,4 @@
-package com.tuanji.bookkeeping.ai
+package com.tuanji.bookkeeping.domain
 
 import com.tuanji.bookkeeping.core.model.Sha256
 import com.tuanji.bookkeeping.data.local.entity.TransactionEntity

@@ -181,7 +181,7 @@ class A06A07IntegrationTest {
 
     private val today = "2026-12-19"
 
-    private fun localParse(input: String, todayDate: String = today): com.tuanji.bookkeeping.ai.AiTransactionDraft =
+    private fun localParse(input: String, todayDate: String = today): com.tuanji.bookkeeping.domain.AiTransactionDraft =
         LocalBookkeepingParser.parse(
             input = input,
             categories = categories,

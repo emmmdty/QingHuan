@@ -3,6 +3,7 @@
     <string name="app_name">清欢账本</string>
     <string name="widget_app_label">清欢账本</string>
     <string name="widget_quick_action">智记</string>
+    <string name="widget_quick_hint">3 秒快速记一笔</string>
     <string name="widget_add_action">+ 记一笔</string>
     <string name="accessibility_service_label">清欢账本 · 自动记账</string>
     <string name="tile_screen_capture_label">识屏记账</string>

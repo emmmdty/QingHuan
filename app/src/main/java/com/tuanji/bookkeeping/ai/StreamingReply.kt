@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
 import com.tuanji.bookkeeping.data.model.AiProtocol
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json

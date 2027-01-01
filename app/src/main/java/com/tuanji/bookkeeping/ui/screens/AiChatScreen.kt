@@ -136,15 +136,14 @@ import com.tuanji.bookkeeping.R
 import com.tuanji.bookkeeping.ai.BillLookup
 import com.tuanji.bookkeeping.ai.AiAnalysisPayload
 import com.tuanji.bookkeeping.ai.DraftCorrection
-import com.tuanji.bookkeeping.ai.BatchEditPlan
+import com.tuanji.bookkeeping.domain.BatchEditPlan
 import com.tuanji.bookkeeping.ai.planBatchEdit
 import com.tuanji.bookkeeping.data.local.entity.TransactionEntity
-import com.tuanji.bookkeeping.ai.AiAssetDraft
+import com.tuanji.bookkeeping.domain.AiAssetDraft
 import com.tuanji.bookkeeping.ai.AiHarnessCandidateItem
-import com.tuanji.bookkeeping.ai.AiSnapshotDraft
-import com.tuanji.bookkeeping.ai.SnapshotAction
-import com.tuanji.bookkeeping.ai.AiDraftPayload
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiSnapshotDraft
+import com.tuanji.bookkeeping.domain.SnapshotAction
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -685,7 +684,7 @@ private fun AiChatConversationPane(
                     it.role == ChatRole.ASSISTANT && it.sessionId == state.activeSessionId &&
                         it.payloadType == com.tuanji.bookkeeping.data.model.ChatPayloadType.DRAFT_TRANSACTIONS
                 }
-                val drafts = com.tuanji.bookkeeping.ai.AiDraftPayloadCodec.decode(card?.payloadJson)?.drafts.orEmpty()
+                val drafts = com.tuanji.bookkeeping.domain.AiDraftPayloadCodec.decode(card?.payloadJson)?.drafts.orEmpty()
                 val correction = DraftCorrection.resolve(textToSend, state.activeSessionId, card, today)
                 if (correction !is DraftCorrection.Preview && onBatchEdit != null && card != null &&
                     drafts.size > 1 && drafts.none { it.saved }) {
@@ -1471,7 +1470,7 @@ internal fun ChatHistoryPage(
                         var hitPreview: String? = null
                         for (msg in msgs.asReversed()) {
                             if (msg.payloadType == ChatPayloadType.DRAFT_TRANSACTIONS && !msg.payloadJson.isNullOrBlank()) {
-                                val payload = com.tuanji.bookkeeping.ai.AiDraftPayloadCodec.decode(msg.payloadJson)
+                                val payload = com.tuanji.bookkeeping.domain.AiDraftPayloadCodec.decode(msg.payloadJson)
                                 val hitDraft = payload?.drafts?.firstOrNull { d ->
                                     val bill = BillSearchMatcher.SearchableBill(
                                         amountCents = FormatUtils.yuanDoubleToCents(d.amountYuan),
@@ -1741,4 +1740,3 @@ internal fun ChatHistoryPage(
         )
     }
 }
-

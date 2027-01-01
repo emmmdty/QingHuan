@@ -1,8 +1,8 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
-import com.tuanji.bookkeeping.ai.CatalogAdapters
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.CatalogAdapters
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
 import com.tuanji.bookkeeping.data.local.entity.LedgerEntity
 import com.tuanji.bookkeeping.data.local.entity.PaymentAccountEntity

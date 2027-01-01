@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ui.screens
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import com.tuanji.bookkeeping.ui.theme.categoryColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.rounded.Schedule
@@ -124,19 +125,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tuanji.bookkeeping.R
 import com.tuanji.bookkeeping.ai.AiAnalysisPayload
-import com.tuanji.bookkeeping.ai.AiAssetDraft
+import com.tuanji.bookkeeping.domain.AiAssetDraft
 import com.tuanji.bookkeeping.ai.AiHarnessCandidateItem
-import com.tuanji.bookkeeping.ai.AiSnapshotDraft
-import com.tuanji.bookkeeping.ai.SnapshotAction
+import com.tuanji.bookkeeping.domain.AiSnapshotDraft
+import com.tuanji.bookkeeping.domain.SnapshotAction
 import com.tuanji.bookkeeping.ai.LocalInsights
 import com.tuanji.bookkeeping.ai.WeekdaySpend
 import com.tuanji.bookkeeping.data.local.entity.TransactionEntity
 import com.tuanji.bookkeeping.runCatchingCancellable
-import com.tuanji.bookkeeping.ai.AiDraftPayload
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiSessionUsageSummary
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
-import com.tuanji.bookkeeping.ai.AiUsageMetrics
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
 import com.tuanji.bookkeeping.ai.AiUsageParser
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.local.entity.AiChatSessionEntity
@@ -172,7 +172,7 @@ internal fun AiProgressBubble(
 ) {
     val design = LocalTuanJiDesign.current
     var elapsedSec by remember(task.taskId) {
-        mutableStateOf(((System.currentTimeMillis() - task.startedAtMillis) / 1000L).coerceAtLeast(0L))
+        mutableLongStateOf(((System.currentTimeMillis() - task.startedAtMillis) / 1000L).coerceAtLeast(0L))
     }
     LaunchedEffect(task.taskId) {
         while (true) {
@@ -300,7 +300,7 @@ internal fun ChatMessageBubble(
     val design = LocalTuanJiDesign.current
     val textMeta = remember(message.payloadType, message.payloadJson, isUser) {
         if (!isUser && message.payloadType == ChatPayloadType.TEXT && !message.payloadJson.isNullOrBlank()) {
-            AiDraftPayloadCodec.decodeTextMeta(message.payloadJson)
+            AiMessageCodec.decodeTextMeta(message.payloadJson)
         } else null
     }
 
@@ -320,7 +320,7 @@ internal fun ChatMessageBubble(
         // 当 AI 回复主要是入账卡片时，不额外堆叠重复的文字气泡（只有用户消息、分析报告或纯文字才展示气泡）
         val report = remember(message.payloadType, message.payloadJson) {
             if (message.payloadType == ChatPayloadType.ANALYSIS_REPORT && !message.payloadJson.isNullOrBlank()) {
-                AiDraftPayloadCodec.decodeAnalysis(message.payloadJson)
+                AiMessageCodec.decodeAnalysis(message.payloadJson)
             } else null
         }
         if (isUser || (!hasDraftCard && payload?.snapshots.isNullOrEmpty() && assetDraft == null && report?.lookup == null) || !message.imagePath.isNullOrBlank()) {

@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ui.screens
 
+import com.tuanji.bookkeeping.domain.displayLabel
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.ui.graphics.RectangleShape
@@ -167,7 +168,6 @@ import com.tuanji.bookkeeping.engine.memory.PreferenceRule
 import com.tuanji.bookkeeping.ui.TuanJiUiState
 import com.tuanji.bookkeeping.ui.components.LocalAttachmentImage
 import com.tuanji.bookkeeping.ui.components.LocalToday
-import com.tuanji.bookkeeping.ui.components.displayLabel
 import com.tuanji.bookkeeping.ui.theme.CartoonIconBadge
 import com.tuanji.bookkeeping.ui.theme.LocalTuanJiColors
 import com.tuanji.bookkeeping.ui.theme.LocalTuanJiDesign
@@ -345,7 +345,7 @@ fun TransactionEditorDialog(
                 ?: l1Categories.firstOrNull()?.id
                 ?: 0L
         }
-        mutableStateOf(initCat)
+        mutableLongStateOf(initCat)
     }
     // 两步渐进记一笔：新建无预设分类时先全屏展出一级分类（不弹键盘）；点选一级后再进入二级胶囊 + 备注 + 数字键盘。
     var pickingL1 by rememberSaveable(keyId, initialCategoryId) {

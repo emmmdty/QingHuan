@@ -1,5 +1,9 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.domain.AiDraftPayload
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tuanji.bookkeeping.ai.*
@@ -227,7 +231,7 @@ class RecentNotesInstrumentedTest {
             val row = TransactionEntity(1, RootType.EXPENSE, 123456, 1, System.currentTimeMillis() - 1000,
                 merchant = "隐私店名", note = "保密备注")
             db.transactionDao().insertTransaction(row)
-            fun report(turn: AiAgentTurn) = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(turn.message.payloadJson))
+            fun report(turn: AiAgentTurn) = checkNotNull(AiMessageCodec.decodeAnalysis(turn.message.payloadJson))
             val unreachableProvider = AiProviderEntity(name = "回环", category = AiProviderCategory.CUSTOM, apiKey = "fake",
                 protocol = AiProtocol.OPENAI_COMPATIBLE, modelId = "test", baseUrl = "http://127.0.0.1:1/v1")
             for (text in listOf("查一下我今年1000元以上的数码消费", "今年数码产平花多少", "今年支初几笔", "今年平均每笔多少")) {
@@ -244,7 +248,7 @@ class RecentNotesInstrumentedTest {
                 assertEquals(local.filterLabels, withProvider.filterLabels)
                 assertTrue(withProvider.suggestions.isEmpty())
                 val refused = agent.handleUserPrompt(text, null, approvedProvider = unreachableProvider, allowNetwork = true)
-                assertTrue(AiDraftPayloadCodec.decodeTextMeta(refused.message.payloadJson)?.retrySuggested == true)
+                assertTrue(AiMessageCodec.decodeTextMeta(refused.message.payloadJson)?.retrySuggested == true)
             }
             assertEquals(listOf(row), repo.getEntitiesInRange(0, Long.MAX_VALUE))
         } finally {

@@ -4,7 +4,7 @@ import com.tuanji.bookkeeping.ai.AiDraftCatalogAdapter
 import com.tuanji.bookkeeping.ai.AiPromptBuilder
 import com.tuanji.bookkeeping.ai.AiPromptCatalogs
 import com.tuanji.bookkeeping.ai.AiProtocolCodec
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.LlmCallResult
 import com.tuanji.bookkeeping.ai.LlmHttpClient
 import com.tuanji.bookkeeping.data.local.entity.AiProviderEntity
@@ -329,7 +329,7 @@ class ExternalModelEvalRunner(
         val rejectionTotal = outcomes.count { it.case.kind == "rejection" }
 
         val results = mutableListOf<EvalCaseResult>()
-        val validDraftsToPersist = mutableListOf<Pair<String, com.tuanji.bookkeeping.ai.AiTransactionDraft>>()
+        val validDraftsToPersist = mutableListOf<Pair<String, com.tuanji.bookkeeping.domain.AiTransactionDraft>>()
 
         for (outcome in outcomes) {
             val result = outcome.result
@@ -458,7 +458,7 @@ class ExternalModelEvalRunner(
     }
 
     private suspend fun measureWriteIdempotency(
-        drafts: List<Pair<String, com.tuanji.bookkeeping.ai.AiTransactionDraft>>
+        drafts: List<Pair<String, com.tuanji.bookkeeping.domain.AiTransactionDraft>>
     ): EvalIdempotency {
         val grant = LedgerAuthorizationGrant("eval-grant", 1_767_000_000_000L)
         val gateway = LedgerHarnessExecutorTest.FakeHarnessGateway(

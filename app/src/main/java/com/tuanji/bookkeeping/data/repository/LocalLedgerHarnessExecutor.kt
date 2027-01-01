@@ -29,6 +29,7 @@ import com.tuanji.bookkeeping.domain.CreateCheckpointCommand
 import com.tuanji.bookkeeping.domain.CreateTransactionCommand
 import com.tuanji.bookkeeping.domain.DeleteToTrashCommand
 import com.tuanji.bookkeeping.domain.FieldUpdate
+import com.tuanji.bookkeeping.domain.FormatUtils
 import com.tuanji.bookkeeping.domain.GetTransactionCommand
 import com.tuanji.bookkeeping.domain.ImportCsvCommand
 import com.tuanji.bookkeeping.domain.LedgerAggregateBucket
@@ -580,16 +581,51 @@ internal class LocalLedgerHarnessExecutor(
         payload: TransactionCreatePayload
     ): LedgerToolResult {
         return runWriteTransaction(session, command) { now ->
+            val offsetDetails = payload.offsetTargetStableId?.let { targetUid ->
+                gateway.getTransactionWithDetailsByStableId(targetUid)
+                    ?: return@runWriteTransaction TransactionOutcome.Direct(
+                        rejected(command, "OFFSET_TARGET_NOT_FOUND", "关联的原支出不存在：$targetUid")
+                    )
+            }
+            val offsetTarget = offsetDetails?.transaction
+            if (offsetTarget != null) {
+                if (offsetTarget.deletedAtMillis != null) {
+                    return@runWriteTransaction TransactionOutcome.Direct(
+                        rejected(command, "OFFSET_TARGET_DELETED", "关联的原支出已删除，无法冲减")
+                    )
+                }
+                if (offsetTarget.rootType != RootType.EXPENSE || offsetTarget.offsetTargetId != null || offsetTarget.eventId != null) {
+                    return@runWriteTransaction TransactionOutcome.Direct(
+                        rejected(command, "OFFSET_TARGET_INVALID", "只能对普通支出做退款/报销冲减")
+                    )
+                }
+                val offsetSum = gateway.getActiveOffsetsForTarget(offsetTarget.id).sumOf { it.transaction.amountCents }
+                val remaining = offsetTarget.amountCents - offsetSum
+                if (payload.amountCents > remaining) {
+                    return@runWriteTransaction TransactionOutcome.Direct(
+                        rejected(command, "OFFSET_EXCEEDS_REMAINING", "冲减金额超过可冲减余额 ${FormatUtils.formatYuan(remaining)}")
+                    )
+                }
+            }
+            val offsetKind = if (offsetTarget != null) {
+                if (payload.offsetKind == "REIMBURSEMENT") {
+                    com.tuanji.bookkeeping.core.model.DraftOffsetKind.REIMBURSEMENT
+                } else {
+                    com.tuanji.bookkeeping.core.model.DraftOffsetKind.REFUND
+                }
+            } else null
             val rootType = payload.rootKind.toDraftRootType()
             val categories = gateway.getAllCategories().associateBy { it.id }
-            val categoryAssignment = if (payload.categoryId == null) {
+            val effectiveCategoryId = offsetTarget?.categoryId ?: payload.categoryId
+            val categoryAssignment = if (effectiveCategoryId == null || PendingCategories.isPendingCategoryId(effectiveCategoryId)) {
                 CategoryAssignment.Pending(rootType)
             } else {
-                val cat = categories[payload.categoryId]
+                val cat = categories[effectiveCategoryId]
                     ?: return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "INVALID_CATEGORY", "分类不存在：${payload.categoryId}")
+                        rejected(command, "INVALID_CATEGORY", "分类不存在：$effectiveCategoryId")
                     )
-                if (cat.isArchived) {
+                // 冲减必须沿用原支出分类；即使该历史分类已归档也允许登记冲减。
+                if (cat.isArchived && offsetTarget == null) {
                     return@runWriteTransaction TransactionOutcome.Direct(
                         rejected(command, "ARCHIVED_CATEGORY", "分类「${cat.name}」已归档，不能用于新账单")
                     )
@@ -601,17 +637,15 @@ internal class LocalLedgerHarnessExecutor(
                 }
                 CategoryAssignment.Resolved(cat.id)
             }
-            val offsetTargetId = payload.offsetTargetStableId?.let { targetUid ->
-                val target = gateway.getTransactionWithDetailsByStableId(targetUid)?.transaction
-                    ?: return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "OFFSET_TARGET_NOT_FOUND", "关联的原支出不存在：$targetUid")
-                    )
-                target.id
-            }
             val ledgers = gateway.getAllLedgers().filterNot { it.isArchived }
-            val effectiveLedgerIds = payload.ledgerIds.ifEmpty {
-                listOfNotNull(ledgers.firstOrNull { it.isDefault }?.id ?: ledgers.firstOrNull()?.id)
-            }
+            val targetLedgerIds = offsetDetails?.ledgers?.map { it.id }.orEmpty()
+            val effectiveLedgerIds = (if (offsetTarget != null) targetLedgerIds else emptyList())
+                .ifEmpty { payload.ledgerIds }
+                .ifEmpty { listOfNotNull(ledgers.firstOrNull { it.isDefault }?.id ?: ledgers.firstOrNull()?.id) }
+            val effectiveMerchant = offsetTarget?.merchant ?: payload.merchant
+            val effectivePlatformId = if (offsetTarget != null) offsetTarget.platformId else payload.platformId
+            val effectiveAccountId = if (offsetTarget != null) payload.paymentAccountId ?: offsetTarget.paymentAccountId else payload.paymentAccountId
+            val effectivePersonId = if (offsetTarget != null) offsetTarget.personId else payload.personId
             val draftTime = toDraftTime(payload.occurredAtMillis, payload.timePrecision, zoneId())
             val draft = TransactionDraft(
                 draftId = DraftId(draftId),
@@ -623,13 +657,13 @@ internal class LocalLedgerHarnessExecutor(
                 direction = FieldEvidence(rootType.toDirectionOrNull(), EvidenceSource.USER_EXPLICIT),
                 category = FieldEvidence(categoryAssignment, EvidenceSource.USER_EXPLICIT),
                 ledgerIds = FieldEvidence(effectiveLedgerIds, EvidenceSource.USER_EXPLICIT),
-                merchant = FieldEvidence(payload.merchant, EvidenceSource.USER_EXPLICIT),
-                platformId = FieldEvidence(payload.platformId, EvidenceSource.USER_EXPLICIT),
-                paymentAccountId = FieldEvidence(payload.paymentAccountId, EvidenceSource.USER_EXPLICIT),
-                personId = FieldEvidence(payload.personId, EvidenceSource.USER_EXPLICIT),
+                merchant = FieldEvidence(effectiveMerchant, EvidenceSource.USER_EXPLICIT),
+                platformId = FieldEvidence(effectivePlatformId, EvidenceSource.USER_EXPLICIT),
+                paymentAccountId = FieldEvidence(effectiveAccountId, EvidenceSource.USER_EXPLICIT),
+                personId = FieldEvidence(effectivePersonId, EvidenceSource.USER_EXPLICIT),
                 note = payload.note,
-                offsetTargetId = offsetTargetId,
-                offsetKind = if (offsetTargetId != null) com.tuanji.bookkeeping.core.model.DraftOffsetKind.REFUND else null,
+                offsetTargetId = offsetTarget?.id,
+                offsetKind = offsetKind,
                 transferAccountId = payload.transferAccountId,
                 sourceDraftId = draftId,
                 createdByAi = true,
@@ -643,6 +677,7 @@ internal class LocalLedgerHarnessExecutor(
             }
             val afterDigest = computeSingleDigest(savedDetails)
             val undoToken = "undo_${idGenerator()}"
+            val offsetLabel = if (offsetKind == com.tuanji.bookkeeping.core.model.DraftOffsetKind.REIMBURSEMENT) "报销" else "退款"
             val result = LedgerToolResult(
                 operationId = command.operationId,
                 tool = command.tool,
@@ -653,11 +688,19 @@ internal class LocalLedgerHarnessExecutor(
                         entityId = savedDetails.transaction.stableId,
                         beforeDigest = null,
                         afterDigest = afterDigest,
-                        summary = "新建账单 ${savedDetails.transaction.merchant.ifBlank { "未命名" }}"
+                        summary = if (offsetTarget != null) {
+                            "登记${offsetLabel}冲减 ${savedDetails.transaction.merchant.ifBlank { "未命名" }}"
+                        } else {
+                            "新建账单 ${savedDetails.transaction.merchant.ifBlank { "未命名" }}"
+                        }
                     )
                 ),
                 undoToken = undoToken,
-                message = "已新建 1 笔账单"
+                message = if (offsetTarget != null) {
+                    "已登记${offsetLabel}冲减 ${FormatUtils.formatYuan(savedDetails.transaction.amountCents)}，关联原支出 ${FormatUtils.formatFullDate(offsetTarget.occurredAtMillis)} ${offsetTarget.merchant.ifBlank { "未命名" }}"
+                } else {
+                    "已新建 1 笔账单"
+                }
             )
             val undoPayload = UndoOperationPayload(
                 kind = UndoPayloadKind.CREATED_TRANSACTIONS,

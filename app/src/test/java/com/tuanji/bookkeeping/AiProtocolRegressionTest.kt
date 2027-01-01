@@ -1,6 +1,6 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiDraftPayload
+import com.tuanji.bookkeeping.domain.AiDraftPayload
 import com.tuanji.bookkeeping.ai.AiProtocolCodec
 import com.tuanji.bookkeeping.data.model.RootType
 import kotlinx.serialization.json.Json

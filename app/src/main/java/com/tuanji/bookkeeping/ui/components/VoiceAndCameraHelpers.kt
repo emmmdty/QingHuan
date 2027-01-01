@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,7 +83,7 @@ internal class ChatDictation(
     var showSetup by mutableStateOf(false)
     var permissionDenied by mutableStateOf(false)
 
-    var startedAt by mutableStateOf(0L)
+    var startedAt by mutableLongStateOf(0L)
         private set
     private var recorder: VoiceCapture? = null
     private var decoding: Job? = null

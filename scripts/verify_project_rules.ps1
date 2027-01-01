@@ -250,6 +250,13 @@ foreach ($f in $userFacingFiles) {
 }
 
 # R17 module-dependencies -----------------------------------------------------
+foreach ($src in $mainKt) {
+    $source = Read-Text $src.FullName
+    if ($source -notmatch '(?m)^package\s+com\.tuanji\.bookkeeping\.(data|domain)\b') { continue }
+    foreach ($ref in [regex]::Matches($source, '\bcom\.tuanji\.bookkeeping\.(ai|ui)\.')) {
+        Add-Finding '17' (Rel $src.FullName) (Line-Of $source $ref.Index) '数据和领域层禁止反向引用 AI 或界面实现'
+    }
+}
 $allowedProjectDeps = @{
     'core:model'         = @()
     'core:domain'        = @()

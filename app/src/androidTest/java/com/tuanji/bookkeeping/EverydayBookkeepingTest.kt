@@ -1,12 +1,13 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tuanji.bookkeeping.ai.AiBookkeepingAgent
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
-import com.tuanji.bookkeeping.ai.AiDraftUndoGuard
-import com.tuanji.bookkeeping.ai.SnapshotAction
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiDraftUndoGuard
+import com.tuanji.bookkeeping.domain.SnapshotAction
 import com.tuanji.bookkeeping.data.local.entity.PaymentAccountEntity
 import com.tuanji.bookkeeping.data.model.AccountGroupType
 import com.tuanji.bookkeeping.ai.DraftCorrection
@@ -158,7 +159,7 @@ class EverydayBookkeepingTest {
                     categoryId = 1, occurredAtMillis = System.currentTimeMillis(), merchant = "京东", note = note))
             }
             val ask = agent.handleUserPrompt("查今年买的电脑", null, allowNetwork = false)
-            val report = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(ask.message.payloadJson)) { ask.message.content }
+            val report = checkNotNull(AiMessageCodec.decodeAnalysis(ask.message.payloadJson)) { ask.message.content }
             assertEquals("买电脑", checkNotNull(report.lookup).load(repo).single().note)
             assertTrue(report.lookup!!.showDetails)
         } finally {
@@ -205,7 +206,7 @@ class EverydayBookkeepingTest {
             val ask = agent.handleUserPrompt("这个月餐饮美食花了多少", null, allowNetwork = false)
             val elapsedMs = (android.os.SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000L
             android.util.Log.i("QHReplay", "largeLedgerLookupMs=$elapsedMs rows=$beforeCount")
-            val report = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(ask.message.payloadJson))
+            val report = checkNotNull(AiMessageCodec.decodeAnalysis(ask.message.payloadJson))
             assertEquals(com.tuanji.bookkeeping.domain.FormatUtils.formatYuan(expectedFoodCents), report.highlights.single().value)
             assertEquals(beforeCount, repo.getEntitiesInRange(0, Long.MAX_VALUE).size)
             assertTrue("2000 笔离线查账耗时 ${elapsedMs}ms 超过 500ms", elapsedMs < 500L)
@@ -264,7 +265,7 @@ class EverydayBookkeepingTest {
             val ask = agent.handleUserPrompt("这个月咖啡花了多少", null, allowNetwork = false)
             val elapsedUs = (android.os.SystemClock.elapsedRealtimeNanos() - startNs) / 1000
             android.util.Log.i("QHReplay", "offlineLookupUs=$elapsedUs rows=${before.size}")
-            val report = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(ask.message.payloadJson))
+            val report = checkNotNull(AiMessageCodec.decodeAnalysis(ask.message.payloadJson))
             assertEquals("¥16.50", report.highlights.single().value)
             assertEquals(1, before.count(checkNotNull(report.lookup)::matches))
             assertEquals(before, repo.getEntitiesInRange(0, Long.MAX_VALUE))

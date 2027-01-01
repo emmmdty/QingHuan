@@ -9,8 +9,8 @@ import com.tuanji.bookkeeping.ai.AiPromptCatalogs
 import com.tuanji.bookkeeping.ai.AiProtocolCodec
 import com.tuanji.bookkeeping.ai.AiRequestPolicy
 import com.tuanji.bookkeeping.ai.BillLookup
-import com.tuanji.bookkeeping.ai.AiSendScope
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScope
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.AnalyticsQueryEngine
 import com.tuanji.bookkeeping.ai.LargeExpense
 import com.tuanji.bookkeeping.ai.LocalInsights

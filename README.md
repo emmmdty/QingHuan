@@ -111,12 +111,7 @@ pwsh -NoProfile -File scripts/agent_acceptance.ps1 -IncludePrototype
 
 > 调试包与正式发布包签名不同。手机上已有同签名正式版时，请保留应用数据，使用同签名正式包覆盖升级。
 
-| 模块 | 职责 |
-| --- | --- |
-| [app](app) | Compose M3 界面、Room + SQLCipher 存储、AI 模型通信与工具执行器 |
-| [core](core) | 纯 Kotlin 金额解析（分 `Long`）、领域契约与工具协议（无 Android 依赖） |
-| [engine](engine) | 纯 Kotlin 本地记账解析、资产盘点解析与偏好记忆引擎 |
-| [design-demos](design-demos) | 四主题 24 页离线交互原型与矢量图标同步工具 |
+[模块职责与依赖](docs/design.md#6-模块职责与依赖r17-强制校验) · [原型构建与验收](design-demos/README.md#构建与验收)
 
 ---
 

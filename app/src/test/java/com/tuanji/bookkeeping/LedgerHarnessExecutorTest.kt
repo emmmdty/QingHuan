@@ -1,12 +1,14 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.MemoryCommandGateway
+import com.tuanji.bookkeeping.data.repository.MemoryCommandGateway
 import com.tuanji.bookkeeping.core.model.CategoryAssignment
 import com.tuanji.bookkeeping.core.model.DraftConfirmationRules
 import com.tuanji.bookkeeping.core.model.TransactionDraft
 import com.tuanji.bookkeeping.core.model.TransactionUid
 import com.tuanji.bookkeeping.data.local.PendingCategories
 import com.tuanji.bookkeeping.data.local.entity.AmortizationItemEntity
+import com.tuanji.bookkeeping.data.model.AmortizationItemType
+import com.tuanji.bookkeeping.data.model.AmortizationStatus
 import com.tuanji.bookkeeping.data.local.entity.AssetSnapshotEntryEntity
 import com.tuanji.bookkeeping.data.local.entity.AssetSnapshotPeriodEntity
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
@@ -738,6 +740,83 @@ class LedgerHarnessExecutorTest {
         assertNull(gw.transactions.values.single { it.stableId == stableId }.deletedAtMillis)
     }
 
+    @Test
+    fun offsetCreateCopiesOriginalDimensionsSupportsReimbursementAndChecksRemaining() = runBlocking {
+        val (gw, exec) = createEnv()
+        val original = gw.seedTransaction(
+            stableId = "orig-autodl",
+            amountCents = 10_000L,
+            categoryId = catDining.id,
+            merchant = "AutoDL",
+            occurredAtMillis = 1_766_500_000_000L,
+            note = "GPU 续费",
+            paymentAccountId = 7L,
+            platformId = 8L
+        )
+        val created = exec.execute(
+            session,
+            CreateTransactionCommand(
+                operationId = "op-offset-create-1",
+                draftId = "draft-offset-1",
+                payload = TransactionCreatePayload(
+                    rootKind = LedgerRootKind.EXPENSE,
+                    amountCents = 5_453L,
+                    occurredAtMillis = 1_767_000_000_000L,
+                    categoryId = catTransport.id,
+                    merchant = "误填商户",
+                    ledgerIds = emptyList(),
+                    paymentAccountId = 11L,
+                    platformId = 99L,
+                    offsetTargetStableId = original.stableId,
+                    offsetKind = "REIMBURSEMENT"
+                )
+            )
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, created.status)
+        val saved = gw.transactions.values.single { it.stableId == created.changes.single().entityId }
+        assertEquals(original.id, saved.offsetTargetId)
+        assertEquals(OffsetKind.REIMBURSEMENT, saved.offsetKind)
+        assertEquals(catDining.id, saved.categoryId)
+        assertEquals("AutoDL", saved.merchant)
+        assertEquals(8L, saved.platformId)
+        assertEquals(11L, saved.paymentAccountId)
+        assertEquals(listOf(1L), gw.ledgerLinks[saved.id])
+        assertTrue(created.message!!.contains("报销"))
+
+        val exceeds = exec.execute(
+            session,
+            CreateTransactionCommand(
+                operationId = "op-offset-create-2",
+                draftId = "draft-offset-2",
+                payload = TransactionCreatePayload(
+                    rootKind = LedgerRootKind.EXPENSE,
+                    amountCents = 4_548L,
+                    occurredAtMillis = 1_767_000_000_000L,
+                    offsetTargetStableId = original.stableId
+                )
+            )
+        )
+        assertEquals(LedgerToolStatus.REJECTED, exceeds.status)
+        assertEquals("OFFSET_EXCEEDS_REMAINING", exceeds.errorCode)
+
+        val remaining = exec.execute(
+            session,
+            CreateTransactionCommand(
+                operationId = "op-offset-create-3",
+                draftId = "draft-offset-3",
+                payload = TransactionCreatePayload(
+                    rootKind = LedgerRootKind.EXPENSE,
+                    amountCents = 4_547L,
+                    occurredAtMillis = 1_767_000_000_000L,
+                    offsetTargetStableId = original.stableId
+                )
+            )
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, remaining.status)
+        val last = gw.transactions.values.single { it.stableId == remaining.changes.single().entityId }
+        assertEquals(OffsetKind.REFUND, last.offsetKind)
+    }
+
     // === 全项目能力测试（Batch 2A） ===
 
     internal class FakeProjectCapabilityPort(
@@ -1279,6 +1358,17 @@ class LedgerHarnessExecutorTest {
             )
         )
         assertEquals(LedgerToolStatus.SUCCEEDED, addSub.status)
+
+        suspend fun listItems(id: String) = exec.execute(
+            session, ManageAssetCommand(id, AssetToolAction.LIST_ITEMS)
+        ).dataSummary.orEmpty()
+        assertTrue(listItems("op-active-count").contains("订阅中 1 项"))
+        val subscription = port.items.single()
+        port.items[0] = subscription.copy(itemType = AmortizationItemType.DURABLE_ASSET)
+        assertTrue(listItems("op-durable-only").contains("订阅中 0 项"))
+        port.items[0] = subscription.copy(status = AmortizationStatus.RETIRED)
+        assertTrue(listItems("op-retired").contains("已停用 1 项"))
+        port.items[0] = subscription
 
         val useRes = exec.execute(
             session,

@@ -61,6 +61,7 @@ import com.tuanji.bookkeeping.ui.components.MemoryNameLookup
 import com.tuanji.bookkeeping.ui.components.buildMemoryGroupItems
 import com.tuanji.bookkeeping.ui.components.directionDisplayLabel
 import com.tuanji.bookkeeping.ui.components.displayLabel
+import com.tuanji.bookkeeping.domain.displayLabel
 import com.tuanji.bookkeeping.ui.theme.LocalTuanJiDesign
 import com.tuanji.bookkeeping.ui.theme.TuanJiConfirmDialog
 import kotlinx.coroutines.delay

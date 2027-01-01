@@ -8,7 +8,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tuanji.bookkeeping.ai.AiBookkeepingAgent
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase
 import com.tuanji.bookkeeping.data.local.entity.AmortizationItemEntity
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity

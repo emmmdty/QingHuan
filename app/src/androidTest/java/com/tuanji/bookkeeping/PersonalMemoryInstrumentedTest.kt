@@ -5,7 +5,7 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.core.model.PendingCategoryIds
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity

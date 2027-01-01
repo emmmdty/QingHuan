@@ -239,10 +239,20 @@ data class TransactionCreatePayload(
     val transferAccountId: Long? = null,
     val platformId: Long? = null,
     val personId: Long? = null,
-    val offsetTargetStableId: String? = null
+    val offsetTargetStableId: String? = null,
+    /** 冲减类型：REFUND（退款，默认）或 REIMBURSEMENT（报销）；仅关联原支出时有效。 */
+    val offsetKind: String? = null
 ) {
     init {
         require(amountCents > 0L) { "amountCents must be positive" }
+        if (offsetTargetStableId != null) {
+            require(rootKind == LedgerRootKind.EXPENSE) { "offset must use EXPENSE rootKind" }
+            require(offsetKind == null || offsetKind in setOf("REFUND", "REIMBURSEMENT")) {
+                "offsetKind must be REFUND or REIMBURSEMENT"
+            }
+        } else {
+            require(offsetKind == null) { "offsetKind requires offsetTargetStableId" }
+        }
         if (transferAccountId != null) {
             require(rootKind == LedgerRootKind.EXCLUDED) { "transfer must use EXCLUDED rootKind" }
             require(offsetTargetStableId == null) { "transfer cannot also be an offset" }

@@ -1,14 +1,15 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tuanji.bookkeeping.ai.AiBookkeepingAgent
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiPromptBuilder
-import com.tuanji.bookkeeping.ai.AiSendScope
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScope
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.LocalAnalysis
-import com.tuanji.bookkeeping.ai.MemoryCommandExecutor
+import com.tuanji.bookkeeping.data.repository.MemoryCommandExecutor
 import com.tuanji.bookkeeping.ai.SpendChange
 import com.tuanji.bookkeeping.data.preferences.ThemePreferences
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase
@@ -69,26 +70,26 @@ class LocalAnalysisInstrumentedTest {
                 if (allow) {
                     val blocked = agent.handleUserPrompt("本月1000元以上的数码消费多少", null,
                         approvedProvider = provider, allowNetwork = true)
-                    assertTrue(AiDraftPayloadCodec.decodeTextMeta(blocked.message.payloadJson)?.retrySuggested == true)
-                    assertNull(AiDraftPayloadCodec.decodeAnalysis(blocked.message.payloadJson)?.lookup)
+                    assertTrue(AiMessageCodec.decodeTextMeta(blocked.message.payloadJson)?.retrySuggested == true)
+                    assertNull(AiMessageCodec.decodeAnalysis(blocked.message.payloadJson)?.lookup)
                     continue
                 }
                 suspend fun ask(text: String, state: ConversationState = ConversationState()) =
                     agent.handleUserPrompt(text, null, allowNetwork = allow, approvedProvider = provider, conversationState = state)
                 val first = ask("本月1000元以上的数码消费多少")
                 assertEquals("已按记录查询", first.message.content)
-                val result = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(first.message.payloadJson))
+                val result = checkNotNull(AiMessageCodec.decodeAnalysis(first.message.payloadJson))
                 assertEquals(listOf("分类 数码产品", "原单 1000元以上"), result.filterLabels)
                 assertEquals(setOf(1L, 4L), result.lookup!!.load(repo).map { it.id }.toSet())
                 assertEquals(FormatUtils.formatYuan(99300), result.highlights.single().value)
                 assertTrue(result.reset != null)
                 val total = ask("本月一共消费了多少钱", first.conversationState)
-                val all = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(total.message.payloadJson))
+                val all = checkNotNull(AiMessageCodec.decodeAnalysis(total.message.payloadJson))
                 assertTrue(all.filterLabels.isEmpty())
                 assertNull(all.reset)
                 assertEquals(FormatUtils.formatYuan(302800), all.highlights.single().value)
                 val review = ask("帮我复盘本月1000元以上的数码消费")
-                val payload = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(review.message.payloadJson))
+                val payload = checkNotNull(AiMessageCodec.decodeAnalysis(review.message.payloadJson))
                 assertEquals(first.conversationState.lastQuery!!.copy(review = true), review.conversationState.lastQuery)
                 assertEquals(result.filterLabels, payload.filterLabels)
                 assertEquals(result.highlights.single().value, payload.highlights.first().value)
@@ -118,7 +119,7 @@ class LocalAnalysisInstrumentedTest {
             }
             for ((text, minimum) in mapOf("上月支出1,000元以上" to 100000L, "上月支出1万元以上" to 1000000L,
                 "2025-12-01 50块以上的支出" to 5000L, "在 7-11 50元以上花了多少" to 5000L)) {
-                val report = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(send(text).payloadJson)) { text }
+                val report = checkNotNull(AiMessageCodec.decodeAnalysis(send(text).payloadJson)) { text }
                 assertTrue(text, report.noMatches)
                 assertEquals(text, minimum, report.lookup?.minOriginal)
             }
@@ -150,7 +151,7 @@ class LocalAnalysisInstrumentedTest {
             val two = repo.createChatSession("新会话")
             val first = agent.handleUserPrompt("2025年1月在美团上用花呗付的超过100元的支出", null,
                 conversationState = ConversationState(sessionId = one), allowNetwork = false)
-            val report = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(first.message.payloadJson))
+            val report = checkNotNull(AiMessageCodec.decodeAnalysis(first.message.payloadJson))
             assertEquals("-¥5.01", report.highlights.single().value)
             assertEquals(listOf(2L), report.lookup!!.load(repo).map { it.id })
             assertEquals(3, report.filterLabels.size)
@@ -159,7 +160,7 @@ class LocalAnalysisInstrumentedTest {
                 conversationState = ConversationState(sessionId = two, pendingDraft = pending), allowNetwork = false,
                 approvedProvider = AiProviderEntity(name = "本机", category = AiProviderCategory.CUSTOM, apiKey = "测试",
                     protocol = AiProtocol.OPENAI_COMPATIBLE, modelId = "local", baseUrl = "http://127.0.0.1:1/v1"))
-            val recall = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(second.message.payloadJson))
+            val recall = checkNotNull(AiMessageCodec.decodeAnalysis(second.message.payloadJson))
             assertEquals(pending, second.conversationState.pendingDraft)
             assertEquals(two, second.conversationState.sessionId)
             assertEquals("¥118.44", recall.highlights.single().value)
@@ -169,7 +170,7 @@ class LocalAnalysisInstrumentedTest {
                 .map { it.attributed().id }.toSet())
             assertTrue(recall.lookup.copy(purchaseUid = "replaced").load(repo).isEmpty())
             val none = agent.handleUserPrompt("再看超过500的", null, conversationState = second.conversationState)
-            assertTrue(AiDraftPayloadCodec.decodeAnalysis(none.message.payloadJson)!!.noMatches)
+            assertTrue(AiMessageCodec.decodeAnalysis(none.message.payloadJson)!!.noMatches)
             assertEquals(before, repo.getEntitiesInRange(0, Long.MAX_VALUE))
         } finally {
             db.close()
@@ -194,7 +195,7 @@ class LocalAnalysisInstrumentedTest {
             val alias = checkNotNull(send("把老王家改成老王面馆").memoryUndoSnapshot)
             assertEquals("老王面馆", bill().merchant)
             assertEquals(listOf("个人词典 · 老王家 → 老王面馆"), bill().memoryBasis)
-            val raw = com.tuanji.bookkeeping.ai.AiTransactionDraft("external", amountYuan = 28.0, note = "老王家")
+            val raw = com.tuanji.bookkeeping.domain.AiTransactionDraft("external", amountYuan = 28.0, note = "老王家")
             assertEquals(raw, repo.prefillAiDraftsWithMemory(listOf(raw)).single())
             assertTrue(MemoryCommandExecutor.undo(alias, repo))
             assertTrue(bill().memoryBasis.isEmpty())
@@ -216,7 +217,7 @@ class LocalAnalysisInstrumentedTest {
             dao.insertTransaction(TransactionEntity(2, RootType.INCOME, 8000, 5, day))
             dao.insertTransaction(TransactionEntity(3, RootType.EXCLUDED, 50000, 6, day))
             val agent = AiBookkeepingAgent(repo)
-            suspend fun ask(text: String) = AiDraftPayloadCodec.decodeAnalysis(
+            suspend fun ask(text: String) = AiMessageCodec.decodeAnalysis(
                 agent.handleUserPrompt(text, null, allowNetwork = false).message.payloadJson)!!
             val expense = ask("帮我复盘2025年1月超过100元的支出")
             assertTrue(expense.noMatches)
@@ -228,7 +229,7 @@ class LocalAnalysisInstrumentedTest {
             assertEquals("1 笔", count.highlights.single().value)
             val turn = agent.handleUserPrompt("取消筛选", null, allowNetwork = false,
                 conversationState = ConversationState(sessionId = 7), clearFilters = checkNotNull(count.reset))
-            val reset = AiDraftPayloadCodec.decodeAnalysis(turn.message.payloadJson)!!
+            val reset = AiMessageCodec.decodeAnalysis(turn.message.payloadJson)!!
             assertEquals("2 笔", reset.highlights.single().value)
             assertTrue(reset.lookup!!.income)
             assertEquals(count.lookup!!.start, reset.lookup.start)
@@ -256,7 +257,7 @@ class LocalAnalysisInstrumentedTest {
             suspend fun select(text: String): com.tuanji.bookkeeping.ai.AiAnalysisPayload {
                 val pending = agent.handleUserPrompt(text, null, allowNetwork = false).conversationState
                 checkNotNull(pending.pendingQuery)
-                return AiDraftPayloadCodec.decodeAnalysis(agent.handleUserPrompt("用微信零钱付的", null,
+                return AiMessageCodec.decodeAnalysis(agent.handleUserPrompt("用微信零钱付的", null,
                     allowNetwork = false, conversationState = pending).message.payloadJson)!!
             }
             val review = select("帮我复盘本月用微信付的消费")
@@ -311,7 +312,7 @@ class LocalAnalysisInstrumentedTest {
             }
             for (query in listOf("帮我复盘本月收入", "帮我复盘本月工资收入")) {
                 val turn = agent.handleUserPrompt(query, null, allowNetwork = false)
-                val report = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(turn.message.payloadJson))
+                val report = checkNotNull(AiMessageCodec.decodeAnalysis(turn.message.payloadJson))
                 assertTrue(report.highlights.any { it.label == "周期收入" && it.value == "¥900" })
                 assertNull(report.localInsights)
                 assertFalse("本机深度分析" in AiPromptBuilder.buildAnalysisSystemPrompt(report, AiSendScopes(sendMerchants = true)))
@@ -350,7 +351,7 @@ class LocalAnalysisInstrumentedTest {
             val agent = AiBookkeepingAgent(repo)
             val query = "帮我复盘本月收支"
             val empty = agent.handleUserPrompt(query, null)
-            val emptyInsights = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(empty.message.payloadJson)?.localInsights)
+            val emptyInsights = checkNotNull(AiMessageCodec.decodeAnalysis(empty.message.payloadJson)?.localInsights)
             assertTrue(emptyInsights.weekdays.isEmpty())
             assertNull(emptyInsights.deltaCents)
             db.categoryDao().insertAll(categories)
@@ -360,7 +361,7 @@ class LocalAnalysisInstrumentedTest {
             db.transactionDao().insertTransaction(original.copy(id = 2, amountCents = 500, categoryId = 3,
                 occurredAtMillis = ms(start), offsetTargetId = 1, merchant = "退款"))
             val simple = agent.handleUserPrompt("本月餐饮美食花了多少", null, allowNetwork = false)
-            val lookup = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(simple.message.payloadJson)?.lookup)
+            val lookup = checkNotNull(AiMessageCodec.decodeAnalysis(simple.message.payloadJson)?.lookup)
             val matches = lookup.matching(repo.getStatsInRange(lookup.start, lookup.end))
             assertEquals("小店", matches.single().merchant)
             assertEquals(-500L, lookup.total(matches))
@@ -371,7 +372,7 @@ class LocalAnalysisInstrumentedTest {
                     approvedProvider = if (allow) null else fake.copy(apiKey = "拒绝外发"))
                 assertEquals(ChatPayloadType.ANALYSIS_REPORT, turn.message.payloadType)
                 assertTrue((if (allow) "配置服务商密钥" else "本次未发送给服务商") in turn.message.content)
-                val report = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(turn.message.payloadJson))
+                val report = checkNotNull(AiMessageCodec.decodeAnalysis(turn.message.payloadJson))
                 assertEquals(FormatUtils.formatYuan(-500), report.highlights.first().value)
                 val insights = checkNotNull(report.localInsights)
                 assertEquals(SpendChange("餐饮美食", -3500), insights.categoryChanges.single())
@@ -393,7 +394,7 @@ class LocalAnalysisInstrumentedTest {
             val query = "帮我复盘本月收支"
             val failed = AiBookkeepingAgent(repo) { _, _, _ -> error("合成异常") }
                 .handleUserPrompt(query, null, allowNetwork = false)
-            val report = checkNotNull(AiDraftPayloadCodec.decodeAnalysis(failed.message.payloadJson))
+            val report = checkNotNull(AiMessageCodec.decodeAnalysis(failed.message.payloadJson))
             assertNull(report.localInsights)
             assertTrue(report.highlights.isNotEmpty())
             try {

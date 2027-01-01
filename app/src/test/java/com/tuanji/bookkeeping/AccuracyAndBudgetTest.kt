@@ -254,7 +254,7 @@ class AccuracyAndBudgetTest {
         assertTrue(lookup.patterns(rows.take(4)).isEmpty())
         val prompt = com.tuanji.bookkeeping.ai.AiPromptBuilder.buildAnalysisSystemPrompt(
             com.tuanji.bookkeeping.ai.AiAnalysisPayload("今年", emptyList(), patterns = items),
-            com.tuanji.bookkeeping.ai.AiSendScopes(sendAnalysisExtras = true)
+            com.tuanji.bookkeeping.domain.AiSendScopes(sendAnalysisExtras = true)
         )
         assertFalse(prompt.contains("合成小店") || prompt.contains("合成月付"))
     }

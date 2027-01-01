@@ -1,6 +1,5 @@
 package com.tuanji.bookkeeping.domain
 
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
 import com.tuanji.bookkeeping.core.model.CategoryAssignment
 import com.tuanji.bookkeeping.core.model.Direction
 import com.tuanji.bookkeeping.core.model.DraftId

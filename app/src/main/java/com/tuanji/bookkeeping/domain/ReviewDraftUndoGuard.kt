@@ -1,6 +1,5 @@
 package com.tuanji.bookkeeping.domain
 
-import com.tuanji.bookkeeping.ai.AiDraftUndoGuard
 import com.tuanji.bookkeeping.data.local.entity.TransactionEntity
 
 /** 待核对草稿确认入账后的撤销身份核对（与 AI 草稿同一套稳定标识/签名/纪元规则）。 */

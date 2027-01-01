@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.domain.FormatUtils
 import com.tuanji.bookkeeping.engine.bookkeeping.ComplexPayment
 
