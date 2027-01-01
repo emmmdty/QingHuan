@@ -51,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -530,7 +531,7 @@ private fun ImportRowEditDialog(
     var amountText by remember(row) { mutableStateOf(FormatUtils.formatPlainYuan(row.amountCents)) }
     var dateText by remember(row) { mutableStateOf(FormatUtils.formatFullDate(row.occurredAtMillis)) }
     var timeText by remember(row) { mutableStateOf(FormatUtils.formatTimeWithSeconds(row.occurredAtMillis)) }
-    var categoryId by remember(row) { mutableStateOf(row.categoryId) }
+    var categoryId by remember(row) { mutableLongStateOf(row.categoryId) }
     var accountId by remember(row) { mutableStateOf(row.paymentAccountId) }
     var merchant by remember(row) { mutableStateOf(row.merchant) }
     var note by remember(row) { mutableStateOf(row.note) }

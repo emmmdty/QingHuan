@@ -1,10 +1,10 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import com.tuanji.bookkeeping.ai.AiAnalysisPayload
 import com.tuanji.bookkeeping.ai.AiChatHistoryFilter
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiPromptBuilder
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.AnalysisPeriod
 import com.tuanji.bookkeeping.ai.BillLookup
 import com.tuanji.bookkeeping.ai.LargeExpense
@@ -212,13 +212,13 @@ class LocalAnalysisTest {
     }
 
     @Test fun oldReportsDecodeAndAnalysisTurnsStayOutOfAuthorizedHistory() {
-        val old = AiDraftPayloadCodec.decodeAnalysis("""{"periodTitle":"本月","highlights":[]}""")!!
+        val old = AiMessageCodec.decodeAnalysis("""{"periodTitle":"本月","highlights":[]}""")!!
         assertNull(old.localInsights)
         assertFalse(AiPromptBuilder.buildAnalysisSystemPrompt(old, AiSendScopes()).contains("本机深度分析"))
         val report = AiAnalysisPayload("本月", emptyList(), localInsights = analyze((1..8).map { row(it) }))
         val json = Json.encodeToString(report)
         assertFalse(json.contains("私密备注"))
-        assertEquals(report, AiDraftPayloadCodec.decodeAnalysis(json))
+        assertEquals(report, AiMessageCodec.decodeAnalysis(json))
         val user = AiChatMessageEntity(role = ChatRole.USER, content = "帮我复盘本月")
         val reply = AiChatMessageEntity(role = ChatRole.ASSISTANT, content = "午间小店支出增加",
             payloadType = ChatPayloadType.ANALYSIS_REPORT, payloadJson = json)

@@ -1,7 +1,7 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiDraftUndoGuard
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiDraftUndoGuard
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.local.entity.TransactionEntity
 import com.tuanji.bookkeeping.data.model.ChatRole

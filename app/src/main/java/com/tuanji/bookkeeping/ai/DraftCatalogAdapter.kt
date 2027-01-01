@@ -1,5 +1,7 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.CatalogAdapters
 import com.tuanji.bookkeeping.data.local.PendingCategories
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
 import com.tuanji.bookkeeping.data.local.entity.LedgerEntity

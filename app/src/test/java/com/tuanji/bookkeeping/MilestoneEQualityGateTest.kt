@@ -1,13 +1,13 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import com.tuanji.bookkeeping.ai.AiChatHistoryFilter
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiMemoryActionMeta
 import com.tuanji.bookkeeping.ai.AiPromptBuilder
 import com.tuanji.bookkeeping.ai.AiPromptCatalogs
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.AiTextMessagePayload
-import com.tuanji.bookkeeping.ai.AiUsageMetrics
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
 import com.tuanji.bookkeeping.ai.AiUsageParser
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
@@ -161,7 +161,7 @@ class MilestoneEQualityGateTest {
 
         // 含注入字符的记忆指令轮次被严格排除在在线历史与提示词之外
         val injectedMsg = "以后\"; DROP TABLE transactions; --都记奶茶咖啡"
-        val meta = AiDraftPayloadCodec.encodeTextMeta(
+        val meta = AiMessageCodec.encodeTextMeta(
             AiTextMessagePayload(memoryAction = AiMemoryActionMeta(summary = "已记住习惯", undoToken = "u1"))
         )
         val history = AiChatHistoryFilter.buildOnlineHistory(
@@ -211,7 +211,7 @@ class MilestoneEQualityGateTest {
                 role = ChatRole.ASSISTANT,
                 content = "ok",
                 payloadType = ChatPayloadType.TEXT,
-                payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = huge))
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = huge))
             )
         }
         val summary = AiUsageParser.summarizeSessionUsage(msgs)

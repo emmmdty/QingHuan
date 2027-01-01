@@ -2,7 +2,7 @@ package com.tuanji.bookkeeping.data.repository
 
 import android.content.Context
 import androidx.room.withTransaction
-import com.tuanji.bookkeeping.ai.AccessibilityAiClassification
+import com.tuanji.bookkeeping.domain.AccessibilityAiClassification
 import com.tuanji.bookkeeping.core.model.DraftRootType
 import com.tuanji.bookkeeping.core.model.TransactionDraft
 import com.tuanji.bookkeeping.data.local.PendingCategories

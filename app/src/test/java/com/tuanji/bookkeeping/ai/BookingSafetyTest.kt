@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.core.model.DraftSource
 import com.tuanji.bookkeeping.data.model.RootType
 import com.tuanji.bookkeeping.engine.bookkeeping.CrossSourceReconciler

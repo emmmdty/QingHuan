@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ui.components
 
+import com.tuanji.bookkeeping.domain.displayLabel
 import com.tuanji.bookkeeping.engine.memory.EvidenceRecord
 import com.tuanji.bookkeeping.engine.memory.GroupKey
 import com.tuanji.bookkeeping.engine.memory.MemoryEngine
@@ -37,14 +38,6 @@ data class MemoryGroupItem(
     val reason: String,
     val nextStepHint: String? = null
 )
-
-fun MemoryField.displayLabel(): String = when (this) {
-    MemoryField.CATEGORY -> "分类"
-    MemoryField.PLATFORM -> "消费平台"
-    MemoryField.LEDGER -> "账本"
-    MemoryField.PAYMENT_ACCOUNT -> "支付账户"
-    MemoryField.PERSON -> "关联人"
-}
 
 fun directionDisplayLabel(direction: String?): String = when (direction?.trim()?.uppercase()) {
     "EXPENSE" -> "支出"

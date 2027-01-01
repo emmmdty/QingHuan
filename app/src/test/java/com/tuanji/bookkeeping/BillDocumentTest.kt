@@ -1,7 +1,7 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import com.tuanji.bookkeeping.ai.AiChatHistoryFilter
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiTextMessagePayload
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.model.ChatRole
@@ -81,7 +81,7 @@ class BillDocumentTest {
         val history = AiChatHistoryFilter.buildOnlineHistory(listOf(
             AiChatMessageEntity(role = ChatRole.USER, content = "午餐"),
             AiChatMessageEntity(role = ChatRole.USER, content = "附件 · 私人.csv",
-                payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(document = true))),
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(document = true))),
             AiChatMessageEntity(role = ChatRole.ASSISTANT, content = "文件分析内容"),
             AiChatMessageEntity(role = ChatRole.USER, content = "晚餐")
         ))

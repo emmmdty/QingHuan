@@ -723,6 +723,7 @@ object TimeExpressionParser {
         """(?<![\d零〇一二两三四五六七八九十百千万亿])([零〇一二两三四五六七八九十]{1,3})\s*月\s*([零〇一二两三四五六七八九十]{1,3})\s*[日号]?"""
     )
     private val slashMonthDayRegex = Regex("""(?<!\d)(\d{1,2})/(\d{1,2})(?!\d)""")
+    private val shortDashQueryCue = Regex("""查|找|搜|翻|看看|账单|明细|记录|支出|收入|消费|花了|最近|那天|日期""")
     private val colonTimeRegex = Regex("""(?<!\d)([01]?\d|2[0-3])[:：]([0-5]\d)(?:[:：]([0-5]\d))?(?!\d)""")
     private val chineseTimeRegex = Regex(
         """(?<![\d零〇一二两三四五六七八九十百千万亿])((?:\d{1,2})|[零〇一二两三四五六七八九十]{1,3})\s*点(?:\s*((?:\d{1,2})|[零〇一二两三四五六七八九十]{1,3})\s*分?|\s*(半))?"""
@@ -955,15 +956,47 @@ object TimeExpressionParser {
             return TimeWindow("${ym.year}年${ym.monthValue}月（$suffix）", start, end)
         }
 
-        shortDashDate.find(text)?.let {
-            val (month, day) = it.destructured
-            val date = resolveMonthDay(month.toInt(), day.toInt(), today) ?: return null
-            return TimeWindow(date.toString(), startOfDay(date), endOfDay(date))
+        fun dayWindow(date: LocalDate): TimeWindow =
+            TimeWindow(date.toString(), startOfDay(date), endOfDay(date))
+
+        // 完整年月日优先于年月/月日，避免“2025年12月1日”被扩成整月；不存在的日期必须澄清而不是降级。
+        fullChineseDateRegex.find(text)?.let {
+            val (year, month, day) = it.destructured
+            val date = runCatching { LocalDate.of(year.toInt(), month.toInt(), day.toInt()) }.getOrNull()
+            return date?.let(::dayWindow) ?: return null
         }
         fullDashDateRegex.find(text)?.let {
             val (year, month, day) = it.destructured
-            val date = runCatching { LocalDate.of(year.toInt(), month.toInt(), day.toInt()) }.getOrNull() ?: return null
-            return TimeWindow(date.toString(), startOfDay(date), endOfDay(date))
+            val date = runCatching { LocalDate.of(year.toInt(), month.toInt(), day.toInt()) }.getOrNull()
+            return date?.let(::dayWindow) ?: return null
+        }
+        Regex("""(去年|前年|今年)\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?""").find(text)?.let {
+            val year = when (it.groupValues[1]) {
+                "去年" -> today.year - 1
+                "前年" -> today.year - 2
+                else -> today.year
+            }
+            val date = runCatching {
+                LocalDate.of(year, it.groupValues[2].toInt(), it.groupValues[3].toInt())
+            }.getOrNull()
+            return date?.let(::dayWindow) ?: return null
+        }
+        shortDashDate.find(text)?.let {
+            val (month, day) = it.destructured
+            val date = resolveMonthDay(month.toInt(), day.toInt(), today) ?: return null
+            return dayWindow(date)
+        }
+        // 查询句中的“查12-01账单”：只带明确语境且排除价格区间、数量区间时按日期解析。
+        val queryShortDash = Regex(
+            """(?<![\d.\-])(?!(?:0?7)-11(?!\d))(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])(?![\d.\-]|\s*(?:元|块|块钱|个|杯|份|天|小时|折|万|千|笔|次|条|件|张|岁|人))"""
+        ).find(text)
+        if (queryShortDash != null && shortDashQueryCue.containsMatchIn(text)) {
+            val date = resolveMonthDay(
+                queryShortDash.groupValues[1].toInt(),
+                queryShortDash.groupValues[2].toInt(),
+                today
+            ) ?: return null
+            return dayWindow(date)
         }
         // 显式年月/年份优先于“去年/今年”粗粒度年度，避免“去年12月”被扩成整年。
         val explicitYearMonth = Regex("""(去年|前年|今年|(\d{4})\s*年)\s*(\d{1,2})\s*月""").find(text)
@@ -993,7 +1026,36 @@ object TimeExpressionParser {
                 )
             }
         }
+        monthDayRegex.find(text)?.let { match ->
+            val month = match.groupValues[1].toIntOrNull()
+            val day = match.groupValues[2].toIntOrNull()
+            if (month != null && day != null) {
+                val date = resolveMonthDay(month, day, today) ?: return null
+                return dayWindow(date)
+            }
+        }
+        chineseMonthDayRegex.find(text)?.let { match ->
+            val month = parseChineseSmallInt(match.groupValues[1])
+            val day = parseChineseSmallInt(match.groupValues[2])
+            if (month != null && day != null) {
+                val date = resolveMonthDay(month, day, today) ?: return null
+                return dayWindow(date)
+            }
+        }
+        slashMonthDayRegex.find(text)?.let { match ->
+            if (isSlashDateContext(text, match)) {
+                val month = match.groupValues[1].toIntOrNull()
+                val day = match.groupValues[2].toIntOrNull()
+                if (month != null && day != null) {
+                    val date = resolveMonthDay(month, day, today) ?: return null
+                    return dayWindow(date)
+                }
+            }
+        }
         // 长词/明确范围优先，避免被“本月/今年”等吞掉。
+        if (text.contains("上上月") || text.contains("上上个月")) {
+            return monthWindow(YearMonth.from(today).minusMonths(2), "上上月")
+        }
         if (text.contains("上月") || text.contains("上个月")) {
             return monthWindow(YearMonth.from(today).minusMonths(1), "上月")
         }
@@ -1078,7 +1140,7 @@ object TimeExpressionParser {
         if (text.contains("今年") || text.contains("年度") || text.contains("全年")) {
             return TimeWindow("${today.year}年至今", startOfDay(LocalDate.of(today.year, 1, 1)), referenceTimeMillis)
         }
-        if (text.contains("全部") || text.contains("所有")) {
+        if (text.contains("历史") || text.contains("全部") || text.contains("所有")) {
             return TimeWindow("全部历史记录", 0L, referenceTimeMillis)
         }
         return null
@@ -1107,6 +1169,12 @@ object IntentClassifier {
     fun classify(text: String): ParseIntent {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return ParseIntent.UNKNOWN
+
+        // 口述的时间改口仍是查账，不能把“应该是上上个月”当成修改金额。
+        if (Regex("收入|支出|花费|收支").containsMatchIn(trimmed) &&
+            Regex("只说总数|只看总数|光汇总|只汇总|汇总(?:收入|支出|收支)|(?:查|看|问).{0,20}(?:总收入|总支出|总额)").containsMatchIn(trimmed) &&
+            !Regex("改成|改为|删掉|删除|记一笔|帮我记").containsMatchIn(trimmed)
+        ) return ParseIntent.QUERY
 
         if (updateRegex.containsMatchIn(trimmed)) return ParseIntent.UPDATE
 

@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64

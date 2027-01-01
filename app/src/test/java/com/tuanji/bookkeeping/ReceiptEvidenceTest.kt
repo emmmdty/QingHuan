@@ -1,9 +1,9 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiRawDraft
 import com.tuanji.bookkeeping.ai.AiStructuredResponse
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.ai.ReceiptEvidence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

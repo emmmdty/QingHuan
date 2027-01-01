@@ -95,3 +95,13 @@ data class ReviewReconciliationInfo(
     val reason: String = "",
     val conflicts: List<String> = emptyList()
 )
+
+/**
+ * 保存前由在线视觉模型基于整页截图给出的收支类型/分类判断。
+ * 只返回类型、分类名与商户名，不返回账本/账户/关联人；字段缺失或非法时调用方回退本地规则。
+ */
+data class AccessibilityAiClassification(
+    val rootType: String? = null,
+    val categoryName: String = "",
+    val merchant: String = ""
+)

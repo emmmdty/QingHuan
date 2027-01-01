@@ -1,5 +1,14 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.data.repository.MemoryCommandExecutor
+import com.tuanji.bookkeeping.data.repository.MemoryUndoSnapshot
+import com.tuanji.bookkeeping.domain.AiAssetDraft
+import com.tuanji.bookkeeping.domain.AiDraftPayload
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
+import com.tuanji.bookkeeping.domain.CatalogAdapters
 import com.tuanji.bookkeeping.core.model.TimePrecision
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.local.entity.AiProviderEntity
@@ -37,7 +46,7 @@ import com.tuanji.bookkeeping.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import com.tuanji.bookkeeping.domain.chatPayloadJson
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -69,26 +78,26 @@ object AiChatHistoryFilter {
         if (messages.isEmpty()) return emptyList()
         val boundary = messages.indexOfLast {
             it.role == ChatRole.ASSISTANT && it.payloadType == ChatPayloadType.TEXT &&
-                AiDraftPayloadCodec.decodeTextMeta(it.payloadJson)?.contextReset == true
+                AiMessageCodec.decodeTextMeta(it.payloadJson)?.contextReset == true
         }
         if (boundary >= 0) return buildOnlineHistory(messages.drop(boundary + 1), maxTurns)
         val skipIndices = mutableSetOf<Int>()
         for (i in messages.indices) {
             val msg = messages[i]
             val localReply = msg.role == ChatRole.ASSISTANT && msg.payloadType == ChatPayloadType.TEXT &&
-                AiDraftPayloadCodec.decodeTextMeta(msg.payloadJson)?.let {
+                AiMessageCodec.decodeTextMeta(msg.payloadJson)?.let {
                     it.memoryAction != null || it.localQuery || it.harnessReceipt != null || it.appAction != null
                 } == true
             if (localReply || msg.payloadType == ChatPayloadType.ANALYSIS_REPORT) {
                 skipIndices += i
-                val meta = AiDraftPayloadCodec.decodeTextMeta(msg.payloadJson)
+                val meta = AiMessageCodec.decodeTextMeta(msg.payloadJson)
                 // 同一任务的在线查询保留用户问法。回执、候选明细、内部 ID 与写入授权不带到下一轮。
                 if (meta?.usage != null && meta.harnessReceipt?.tool == "QUERY_LEDGER") continue
                 if (i > 0 && messages[i - 1].role == ChatRole.USER) {
                     skipIndices += (i - 1)
                 }
             } else if (msg.role == ChatRole.USER &&
-                (AiDraftPayloadCodec.decodeTextMeta(msg.payloadJson)?.let { it.localOnly || it.document } == true ||
+                (AiMessageCodec.decodeTextMeta(msg.payloadJson)?.let { it.localOnly || it.document } == true ||
                     MemoryCommandParser.parse(msg.content) != null ||
                     DialogueEngine.noWriteReply(msg.content) != null ||
                     BookkeepingDomainGuard.checkOffTopic(msg.content) != null)) {
@@ -110,9 +119,6 @@ class AiBookkeepingAgent internal constructor(
     private val repo: BookkeepingRepository,
     private val analyze: (AnalysisPeriod, List<TransactionEntity>, List<CategoryEntity>) -> LocalInsights = LocalAnalysis::analyze
 ) {
-
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
-
 
     suspend fun handleUserPrompt(
         userText: String,
@@ -204,7 +210,7 @@ class AiBookkeepingAgent internal constructor(
             }
             return AiAgentTurn(AiChatMessageEntity(
                 role = ChatRole.ASSISTANT, content = answer, payloadType = ChatPayloadType.TEXT,
-                payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true))
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true))
             ), baseState)
         }
         when (val pre = TurnPlanner.planPreTurn(
@@ -212,10 +218,23 @@ class AiBookkeepingAgent internal constructor(
             hasImage = imageLocalPath != null,
             hasPendingDraft = baseState.pendingDraft != null
         )) {
-            is PreTurnDecision.NoWrite -> return AiAgentTurn(
-                message = AiChatMessageEntity(role = ChatRole.ASSISTANT, content = pre.reply, payloadType = ChatPayloadType.TEXT),
-                conversationState = baseState
-            )
+            is PreTurnDecision.NoWrite -> {
+                val local = if (imageLocalPath == null) LocalConversation.handle(
+                    userText, activeCategories, ledgers, activePeople, platforms, allAccounts,
+                    today, nowMillis, zoneId, baseState
+                ) else null
+                if (local?.query != null) {
+                    val reply = handleAnalysisQuery(
+                        userText, null, allCategories, allPeople, emptyList(), local.query,
+                        nowMillis, localOnly = true, onDelta = {}, onProgress = onProgress
+                    )
+                    return AiAgentTurn(reply, local.outcome.state)
+                }
+                return AiAgentTurn(
+                    message = AiChatMessageEntity(role = ChatRole.ASSISTANT, content = local?.outcome?.replyText ?: pre.reply, payloadType = ChatPayloadType.TEXT),
+                    conversationState = baseState
+                )
+            }
             is PreTurnDecision.Blocked -> return AiAgentTurn(
                 message = (if (AiAppTool.page(userText) == "DATA") AiAppTool.open("DATA") else null)
                     ?: AiChatMessageEntity(role = ChatRole.ASSISTANT, content = pre.reason, payloadType = ChatPayloadType.TEXT),
@@ -283,7 +302,7 @@ class AiBookkeepingAgent internal constructor(
                         role = ChatRole.ASSISTANT,
                         content = memResult.replyText + if (imageLocalPath != null) " 本次未处理或上传图片。" else "",
                         payloadType = ChatPayloadType.TEXT,
-                        payloadJson = AiDraftPayloadCodec.encodeTextMeta(meta)
+                        payloadJson = AiMessageCodec.encodeTextMeta(meta)
                     ),
                     conversationState = baseState,
                     memoryUndoSnapshot = memResult.undoSnapshot,
@@ -291,6 +310,47 @@ class AiBookkeepingAgent internal constructor(
                 )
             }
             PreTurnDecision.Continue -> Unit
+        }
+
+        // 上一轮退款/报销列出多笔候选后，用户回复“1 / 第一笔 / 选第2个”承接登记。
+        val refundSelection = RefundFlow.selectionIndex(userText)
+        if (imageLocalPath == null && refundSelection != null && chatSessionId > 0L) {
+            val lastAssistant = repo.getMessagesForSession(chatSessionId)
+                .lastOrNull { it.role == ChatRole.ASSISTANT }
+            val refundPrompt = lastAssistant?.let { AiMessageCodec.decodeTextMeta(it.payloadJson)?.refundPrompt }
+            if (refundPrompt != null) {
+                val refund = RefundFlow.handleSelection(
+                    index = refundSelection,
+                    prompt = refundPrompt,
+                    repo = repo,
+                    nowMillis = nowMillis,
+                    zoneId = zoneId,
+                    chatSessionId = chatSessionId
+                )
+                return AiAgentTurn(
+                    message = refund.message,
+                    conversationState = baseState,
+                    pendingHarnessConfirmation = refund.pendingConfirmation
+                )
+            }
+        }
+
+        // 退款/报销：本机按金额、商户/商品关键词与日期匹配原支出，唯一命中直接登记可撤销冲减；
+        // 多笔候选、余额不足或无匹配只列候选澄清，不猜测、不计收入、不外发模型。
+        if (imageLocalPath == null && TurnPlanner.isRefundRequest(userText)) {
+            val refund = RefundFlow.handle(
+                userText = userText,
+                repo = repo,
+                accounts = accounts,
+                nowMillis = nowMillis,
+                zoneId = zoneId,
+                chatSessionId = chatSessionId
+            )
+            return AiAgentTurn(
+                message = refund.message,
+                conversationState = baseState,
+                pendingHarnessConfirmation = refund.pendingConfirmation
+            )
         }
 
         if (imageLocalPath != null) {
@@ -376,7 +436,7 @@ class AiBookkeepingAgent internal constructor(
                         role = ChatRole.ASSISTANT,
                         content = parsedAsset.reply,
                         payloadType = ChatPayloadType.DRAFT_TRANSACTIONS,
-                        payloadJson = json.encodeToString(AiDraftPayload(assetDraft = assetDraft))
+                        payloadJson = chatPayloadJson.encodeToString(AiDraftPayload(assetDraft = assetDraft))
                     ),
                     conversationState = baseState
                 )
@@ -422,7 +482,7 @@ class AiBookkeepingAgent internal constructor(
                 // 已配置在线模型时，所有查账默认交给 AI 数据库工具回路，不再由本地规则直接答。
                 if (onlineProvider != null) {
                     val harnessReply = callOnlineHarness()
-                    if (harnessReply != null) {
+                    if (harnessReply != null && !harnessReply.answeredWithoutTools) {
                         return AiAgentTurn(
                             message = harnessReply.message,
                             conversationState = local.outcome.state,
@@ -465,7 +525,7 @@ class AiBookkeepingAgent internal constructor(
                     (local.outcome.delegateToAi || IntentClassifier.classify(userText) == ParseIntent.QUERY)
                 if (queryClarification && onlineProvider != null) {
                     val harnessReply = callOnlineHarness()
-                    if (harnessReply != null) {
+                    if (harnessReply != null && !harnessReply.answeredWithoutTools) {
                         return AiAgentTurn(
                             message = harnessReply.message,
                             conversationState = local.outcome.state,
@@ -497,7 +557,7 @@ class AiBookkeepingAgent internal constructor(
                     content = local.outcome.replyText,
                     payloadJson = if (local.outcome.state.pendingQuery != null || baseState.isQueryCorrection(userText) ||
                         IntentClassifier.classify(userText) == ParseIntent.QUERY)
-                        AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)) else null,
+                        AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)) else null,
                     payloadType = ChatPayloadType.TEXT
                 )
                 return AiAgentTurn(
@@ -531,7 +591,7 @@ class AiBookkeepingAgent internal constructor(
                     content = local.outcome.replyText,
                     payloadJson = if (local.outcome.state.pendingQuery != null || baseState.isQueryCorrection(userText) ||
                         IntentClassifier.classify(userText) == ParseIntent.QUERY)
-                        AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)) else null,
+                        AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)) else null,
                     payloadType = ChatPayloadType.TEXT
                 )
                 return AiAgentTurn(
@@ -564,7 +624,7 @@ class AiBookkeepingAgent internal constructor(
                     role = ChatRole.ASSISTANT,
                     content = local.outcome.replyText,
                     payloadType = ChatPayloadType.DRAFT_TRANSACTIONS,
-                    payloadJson = json.encodeToString(
+                    payloadJson = chatPayloadJson.encodeToString(
                         textDrafts(userText, local.drafts, awaitingAccounts = local.outcome.state.awaitingAccountCandidates)
                     )
                 )
@@ -575,15 +635,17 @@ class AiBookkeepingAgent internal constructor(
 
         // 分析关键词兜底（例如“资产盘点”不含“多少/呢”，IntentClassifier 未判 QUERY）
         if (AiQueryHeuristics.isAnalysisIntent(userText)) {
+            var onlineQueryWithoutTools = false
             if (onlineProvider != null) {
                 val harnessReply = callOnlineHarness()
-                if (harnessReply != null) {
+                if (harnessReply != null && !harnessReply.answeredWithoutTools) {
                     return AiAgentTurn(
                         message = harnessReply.message,
                         conversationState = baseState,
                         pendingHarnessConfirmation = harnessReply.pendingConfirmation
                     )
                 }
+                onlineQueryWithoutTools = harnessReply?.answeredWithoutTools == true
             }
             val catalog = LocalConversation.buildCatalog(
                 categories = activeCategories,
@@ -607,9 +669,9 @@ class AiBookkeepingAgent internal constructor(
             )
             val clarification = resolution.needsClarification
             if (clarification != null) {
-                if (resolution.pendingQuery == null && onlineProvider != null) {
+                if (resolution.pendingQuery == null && onlineProvider != null && !onlineQueryWithoutTools) {
                     val harnessReply = callOnlineHarness()
-                    if (harnessReply != null) {
+                    if (harnessReply != null && !harnessReply.answeredWithoutTools) {
                         return AiAgentTurn(
                             message = harnessReply.message,
                             conversationState = baseState,
@@ -620,7 +682,7 @@ class AiBookkeepingAgent internal constructor(
                 val message = AiChatMessageEntity(
                     role = ChatRole.ASSISTANT,
                     content = clarification,
-                    payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)),
+                    payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)),
                     payloadType = ChatPayloadType.TEXT
                 )
                 val newState = resolution.pendingQuery?.let { baseState.copy(pendingQuery = it) } ?: baseState
@@ -648,7 +710,7 @@ class AiBookkeepingAgent internal constructor(
             return AiAgentTurn(message = reply, conversationState = newState)
         }
 
-        if (looksLikeReceivedRefundOrReimbursement(userText)) {
+        if (TurnPlanner.isRefundRequest(userText)) {
             return AiAgentTurn(
                 message = AiChatMessageEntity(
                     role = ChatRole.ASSISTANT,
@@ -717,7 +779,7 @@ class AiBookkeepingAgent internal constructor(
                 role = ChatRole.ASSISTANT,
                 content = "已按记录查询",
                 payloadType = ChatPayloadType.ANALYSIS_REPORT,
-                payloadJson = json.encodeToString(report)
+                payloadJson = chatPayloadJson.encodeToString(report)
             )
         }
         val payload = withContext(Dispatchers.IO) {
@@ -797,7 +859,7 @@ class AiBookkeepingAgent internal constructor(
             role = ChatRole.ASSISTANT,
             content = replyText,
             payloadType = ChatPayloadType.ANALYSIS_REPORT,
-            payloadJson = json.encodeToString(payload.copy(usage = analysisUsage))
+            payloadJson = chatPayloadJson.encodeToString(payload.copy(usage = analysisUsage))
         )
     }
 
@@ -856,7 +918,7 @@ class AiBookkeepingAgent internal constructor(
         onProgress: (AiProgressUpdate) -> Unit = {}
     ): AiAgentTurn {
         // 退款/报销不再记为收入；仅在明确是“收到退款/已经报销到账”且不是先垫付消费时给出引导
-        if (statement == null && imageLocalPath == null && looksLikeReceivedRefundOrReimbursement(userText)) {
+        if (statement == null && imageLocalPath == null && TurnPlanner.isRefundRequest(userText)) {
             return AiAgentTurn(
                 message = AiChatMessageEntity(
                     role = ChatRole.ASSISTANT,
@@ -919,7 +981,7 @@ class AiBookkeepingAgent internal constructor(
                         return AiAgentTurn(AiChatMessageEntity(
                             role = ChatRole.ASSISTANT,
                             content = "有金额或收支方向无效，本批未入账。请核对后重发。",
-                            payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(retrySuggested = true)),
+                            payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(retrySuggested = true)),
                             payloadType = ChatPayloadType.TEXT
                         ), baseState)
                     }
@@ -965,14 +1027,14 @@ class AiBookkeepingAgent internal constructor(
                                 content = if (payload.reviewReason.isNotBlank()) "已整理 ${payload.drafts.size} 笔，待核对"
                                     else "已生成记账草稿",
                                 payloadType = ChatPayloadType.DRAFT_TRANSACTIONS,
-                                payloadJson = json.encodeToString(payload.copy(usage = result.usage))
+                                payloadJson = chatPayloadJson.encodeToString(payload.copy(usage = result.usage))
                             ),
                             conversationState = stateFromDrafts(baseState, payload.drafts)
                         )
                     }
                 }
                 val textUsagePayload = result.usage?.let {
-                    AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = it))
+                    AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = it))
                 }
                 if (parsed != null && parsed.reply.isNotBlank() && !AiLedgerHarnessBridge.claimsWrite(parsed.reply)) {
                     return AiAgentTurn(
@@ -990,7 +1052,7 @@ class AiBookkeepingAgent internal constructor(
                         role = ChatRole.ASSISTANT,
                         content = "未能识别模型回复，未入账，请核对后重发。",
                         payloadType = ChatPayloadType.TEXT,
-                        payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = result.usage, retrySuggested = true))
+                        payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = result.usage, retrySuggested = true))
                     ),
                     conversationState = baseState
                 )
@@ -1047,7 +1109,7 @@ class AiBookkeepingAgent internal constructor(
                     role = ChatRole.ASSISTANT,
                     content = "已帮你整理出 ${localDrafts.size} 笔草稿，核对无误点「确认入账」即可 👇",
                     payloadType = ChatPayloadType.DRAFT_TRANSACTIONS,
-                    payloadJson = json.encodeToString(textDrafts(userText, localDrafts))
+                    payloadJson = chatPayloadJson.encodeToString(textDrafts(userText, localDrafts))
                 ),
                 conversationState = localFallback?.outcome?.state ?: stateFromDrafts(baseState, localDrafts)
             )

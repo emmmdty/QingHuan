@@ -3,7 +3,7 @@
 $ErrorActionPreference = "Stop"
 $scriptPath = Join-Path $PSScriptRoot 'verify_project_rules.ps1'
 $pwsh = (Get-Process -Id $PID).Path
-$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("jizhang-rules-fixture-" + [Guid]::NewGuid().ToString('N'))
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("qinghuan-ledger-rules-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tempRoot | Out-Null
 
 function New-Fixture([string]$name, [string]$moduleBuild, [string]$sourceImport) {
@@ -78,6 +78,18 @@ try {
     Invoke-Check (New-Fixture 'bad-project' $illegalProjectBuild 'import java.time.LocalDate') '[R17]' '非法项目依赖 :app'
     Invoke-Check (New-Fixture 'bad-import' $legalBuild $illegalImport) '[R17]' '纯模块导入 Android 包'
     Invoke-Check (New-Fixture 'bad-import-data' $legalBuild 'import com.tuanji.bookkeeping.data.local.TuanJiDatabase') '[R17]' '纯模块导入 data 包'
+
+    foreach ($case in @(
+        @('data.repository', 'import com.tuanji.bookkeeping.ai.AiBookkeepingAgent'),
+        @('domain', 'class Draft(val vm: com.tuanji.bookkeeping.ui.TuanJiViewModel)')
+    )) {
+        $root = New-Fixture "reverse-$($case[0])" $legalBuild 'import java.time.LocalDate'
+        $src = New-Item -ItemType Directory -Path (Join-Path $root 'app/src/main/java') -Force
+        Set-Content -LiteralPath (Join-Path $src.FullName 'Reverse.kt') -Value @(
+            "package com.tuanji.bookkeeping.$($case[0])", $case[1]
+        )
+        Invoke-Check $root '[R17]' "反向引用 $($case[0])"
+    }
 
     # R02：@Database version 与导出 schema 漂移必须被拦截
     $driftRoot = New-Fixture 'schema-drift' $legalBuild 'import java.time.LocalDate'

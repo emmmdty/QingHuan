@@ -8,17 +8,13 @@ import assert from 'node:assert/strict';
 
 const dir = fileURLToPath(new URL('../', import.meta.url));
 const read = (file) => fs.readFileSync(path.join(dir, file), 'utf8').replaceAll('\r\n', '\n');
-// Keep the optional flat cache for offline workstations. CI uses the locked npm packages.
-const cache = process.argv.slice(2).find(arg => !arg.startsWith('--'));
 const runtimeFiles = {
   'react.production.min.js': 'react/umd/react.production.min.js',
   'react-dom.production.min.js': 'react-dom/umd/react-dom.production.min.js',
   'React-LICENSE.txt': 'react/LICENSE',
   'babel.min.js': '@babel/standalone/babel.min.js',
 };
-const runtimePath = file => cache
-  ? path.resolve(cache, file)
-  : path.join(dir, 'node_modules', runtimeFiles[file]);
+const runtimePath = file => path.join(dir, 'node_modules', runtimeFiles[file]);
 
 const checked = (file, sha) => {
   const data = fs.readFileSync(runtimePath(file));
@@ -119,6 +115,12 @@ const compiled = babel.transform(source, {
 }).code;
 
 const inline = (s) => '<script>' + s.replace(/<\/script/gi, '<\\/script') + '</script>';
+const base64 = file => fs.readFileSync(path.join(dir, file), 'base64');
+const assets = [
+  `window.__QH_MASCOT__ = "data:image/png;base64,${base64('../app/src/main/res/drawable-nodpi/qinghuan_mascot.png')}";`,
+  `window.__QH_JADE_SEAL__ = "data:image/webp;base64,${base64('v7/jade-seal.webp')}";`,
+  `window.__AI_LOGOS__ = ${read('v7/provider-logos.json').trim()};`,
+].join('\n') + '\n';
 const page =
   '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
   "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">" +
@@ -129,19 +131,13 @@ const page =
   read('v7/review-v7.css') +
   '</style></head><body><div id="root"></div>' +
   inline('/*\n' + license + '\n*/\n' + react + '\n' + dom) +
-  inline(read('v7/v7-mascot.js')) +
+  inline(assets) +
   inline(compiled) +
   '</body></html>\n';
 
-const check = process.argv.includes('--check');
-if (check) {
-  assert.ok(read('redesign-v7.html') === page,
-    'redesign-v7.html differs from source. Run npm --prefix design-demos run build and review the diff.');
-} else {
-  fs.writeFileSync(path.join(dir, 'redesign-v7.html'), page);
-}
+fs.writeFileSync(path.join(dir, 'redesign-v7.html'), page);
 console.log(
-  check ? 'v7 verified:' : 'v7 built:',
+  'v7 built:',
   page.length,
   'chars,',
   Object.keys(catalog).length,

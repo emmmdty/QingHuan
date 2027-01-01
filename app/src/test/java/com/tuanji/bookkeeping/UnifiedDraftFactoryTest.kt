@@ -1,6 +1,6 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.core.model.CategoryAssignment
 import com.tuanji.bookkeeping.core.model.DraftConfirmationRules
 import com.tuanji.bookkeeping.core.model.DraftOffsetKind

@@ -1,11 +1,11 @@
-package com.tuanji.bookkeeping.ai
+package com.tuanji.bookkeeping.data.repository
 
+import com.tuanji.bookkeeping.domain.displayLabel
 import com.tuanji.bookkeeping.data.local.PendingCategories
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
 import com.tuanji.bookkeeping.data.local.entity.LedgerEntity
 import com.tuanji.bookkeeping.data.local.entity.PaymentAccountEntity
 import com.tuanji.bookkeeping.data.local.entity.PlatformEntity
-import com.tuanji.bookkeeping.data.repository.PersonalMemoryStore
 import com.tuanji.bookkeeping.runCatchingCancellable
 import com.tuanji.bookkeeping.engine.memory.AliasEntry
 import com.tuanji.bookkeeping.engine.memory.EvidenceRecord
@@ -14,7 +14,6 @@ import com.tuanji.bookkeeping.engine.memory.MemoryEngine
 import com.tuanji.bookkeeping.engine.memory.MemoryField
 import com.tuanji.bookkeeping.engine.memory.MemorySettings
 import com.tuanji.bookkeeping.engine.memory.PreferenceRule
-import com.tuanji.bookkeeping.ui.components.displayLabel
 import java.util.UUID
 
 /** 本地记忆指令执行器所需的数据访问契约，便于仓储接入与纯 JVM 边界单测。 */

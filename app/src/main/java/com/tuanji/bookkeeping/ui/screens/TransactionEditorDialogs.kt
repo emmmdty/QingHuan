@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ui.screens
 
+import com.tuanji.bookkeeping.domain.displayLabel
 import com.tuanji.bookkeeping.ui.components.TuanJiActionPill
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -116,7 +117,6 @@ import com.tuanji.bookkeeping.ui.TuanJiUiState
 import com.tuanji.bookkeeping.ui.components.LocalAttachmentImage
 import com.tuanji.bookkeeping.ui.components.LocalToday
 import com.tuanji.bookkeeping.ui.components.SettingsSwitchRow
-import com.tuanji.bookkeeping.ui.components.displayLabel
 import com.tuanji.bookkeeping.ui.theme.CartoonIconBadge
 import com.tuanji.bookkeeping.ui.theme.LocalTuanJiColors
 import com.tuanji.bookkeeping.ui.theme.LocalTuanJiDesign

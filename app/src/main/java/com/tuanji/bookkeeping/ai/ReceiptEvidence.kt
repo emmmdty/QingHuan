@@ -1,5 +1,7 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiDraftPayload
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.domain.FormatUtils
 import java.time.LocalDate
 import java.time.LocalTime

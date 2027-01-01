@@ -1,6 +1,6 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
 import com.tuanji.bookkeeping.data.local.entity.LedgerEntity
 import com.tuanji.bookkeeping.data.local.entity.PaymentAccountEntity

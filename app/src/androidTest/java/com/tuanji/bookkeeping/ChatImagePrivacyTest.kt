@@ -5,7 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.tuanji.bookkeeping.ai.AiSendScope
+import com.tuanji.bookkeeping.domain.AiSendScope
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase
 import com.tuanji.bookkeeping.data.local.entity.AiProviderEntity
 import com.tuanji.bookkeeping.data.model.AiProtocol
@@ -75,10 +75,10 @@ class ChatImagePrivacyTest {
         try {
             // 通过同一个 ViewModel 保存，确保其密钥缓存版本与服务商列表同步刷新。
             val saved = CompletableDeferred<Boolean>()
-            withContext(Dispatchers.Main) { vm.saveAiProvider(provider) { saved.complete(it) } }
+            withContext(Dispatchers.Main) { vm.providers.saveAiProvider(provider) { saved.complete(it) } }
             check(withTimeout(10_000) { saved.await() })
             id = checkNotNull(repo.getActiveAiProvider()).id
-            withContext(Dispatchers.Main) { vm.setAiEnabled(true) }
+            withContext(Dispatchers.Main) { vm.sessions.setAiEnabled(true) }
             withTimeout(10_000) { vm.uiState.first { it.aiEnabled } }
             prefs.setAiSendScope(AiSendScope.IMAGES, imagesAllowed)
             withTimeout(10_000) {
@@ -87,17 +87,17 @@ class ChatImagePrivacyTest {
             val text = "合成测试午餐28元"
             val missing = Uri.parse("content://${app.packageName}.fileprovider/camera_captures/${UUID.randomUUID()}.jpg")
             withContext(Dispatchers.Main) {
-                vm.clearToast()
-                vm.sendChatPrompt(text, missing)
+                vm.runtime.clearToast()
+                vm.chat.sendChatPrompt(text, missing)
             }
             if (vision && imagesAllowed) {
                 withTimeout(5_000) { vm.uiState.first { it.pendingAiSendPreview != null } }
                 assertEquals(0, connections.get())
                 withContext(Dispatchers.Main) {
-                    assertEquals(missing, vm.cancelAiSend())
-                    vm.consumeRestoredAiInput()
-                    vm.sendChatPrompt(text, missing)
-                    vm.confirmAiSend()
+                    assertEquals(missing, vm.sessions.cancelAiSend())
+                    vm.sessions.consumeRestoredAiInput()
+                    vm.chat.sendChatPrompt(text, missing)
+                    vm.chat.confirmAiSend()
                 }
             }
             val result = withTimeout(10_000) {
@@ -106,17 +106,17 @@ class ChatImagePrivacyTest {
             assertEquals("禁止降级为在线纯文字", 0, connections.get())
             assertEquals(text, result.restoredAiInputText)
             assertNull(result.pendingAiSendPreview)
-            withTimeout(3_000) { vm.toastEvent.first { it != null } }
+            withTimeout(3_000) { vm.runtime.toastEvent.first { it != null } }
             assertTrue(sessions == repo.chatSessions.first())
             assertTrue(messages == repo.getAllChatMessagesForHistory())
             // 文字单独重发仍必须经过预览。
-            withContext(Dispatchers.Main) { vm.sendChatPrompt(text, null) }
+            withContext(Dispatchers.Main) { vm.chat.sendChatPrompt(text, null) }
             withTimeout(5_000) { vm.uiState.first { it.pendingAiSendPreview != null } }
             withContext(Dispatchers.Main) {
-                val before = vm.chatComposerGeneration.value
-                vm.startNewChatSession()
-                assertEquals(before + 1, vm.chatComposerGeneration.value)
-                assertNull(vm.cancelAiSend())
+                val before = vm.sessions.chatComposerGeneration.value
+                vm.sessions.startNewChatSession()
+                assertEquals(before + 1, vm.sessions.chatComposerGeneration.value)
+                assertNull(vm.sessions.cancelAiSend())
             }
             withTimeout(5_000) {
                 val next = vm.uiState.first { it.pendingAiSendPreview == null }

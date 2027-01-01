@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.*
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
@@ -38,7 +39,7 @@ class LookupAnswersTest {
             val source = lookup.copy(income = true, accountId = 9)
             val report = source.answer(metric, "跨年", listOf(tx(1, 1300).copy(rootType = RootType.INCOME)), categories, zone = zone)
                 .copy(reset = source.resetScope(query))
-            val decoded = AiDraftPayloadCodec.decodeAnalysis(Json.encodeToString(report))!!
+            val decoded = AiMessageCodec.decodeAnalysis(Json.encodeToString(report))!!
             assertEquals(query.copy(focus = QueryFocus()), decoded.reset!!.query())
             if (metric == QueryMetric.PEAK_DAY) assertTrue(decoded.lookup!!.end < query.endMillis)
         }
@@ -146,7 +147,7 @@ class LookupAnswersTest {
             assertTrue(result.noMatches)
             assertFalse(result.value().contains("0"))
         }
-        val old = AiDraftPayloadCodec.decodeAnalysis(
+        val old = AiMessageCodec.decodeAnalysis(
             """{"periodTitle":"昨天","highlights":[],"lookup":{"start":0,"end":500,"income":false}}""")!!
         assertEquals(BillLookup(0, 500, false), old.lookup)
         assertTrue(old.filterLabels.isEmpty())
@@ -155,12 +156,12 @@ class LookupAnswersTest {
     @Test fun recallAndClarificationNeverBecomePromptOrHistory() {
         val report = ask(QueryMetric.LATEST, listOf(tx(1, 6587, name = "私密店名"))).copy(filterLabels = listOf("秘密账户"))
         val json = Json.encodeToString(report)
-        assertEquals(report, AiDraftPayloadCodec.decodeAnalysis(json))
+        assertEquals(report, AiMessageCodec.decodeAnalysis(json))
         val prompt = AiPromptBuilder.buildAnalysisSystemPrompt(report, AiSendScopes(sendMerchants = true))
         for (text in listOf("私密", "秘密", "65.87", "row-1")) assertFalse(text in prompt)
         val user = AiChatMessageEntity(role = ChatRole.USER, content = "上次用微信付的")
         val question = user.copy(role = ChatRole.ASSISTANT, content = "秘密账户",
-            payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)))
+            payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)))
         val reply = question.copy(payloadType = ChatPayloadType.ANALYSIS_REPORT, payloadJson = json)
         assertTrue(AiChatHistoryFilter.buildOnlineHistory(listOf(user, question, user.copy(content = "秘密账户"), reply)).isEmpty())
     }

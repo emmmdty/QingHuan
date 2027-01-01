@@ -1,6 +1,5 @@
 package com.tuanji.bookkeeping.domain
 
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
 import com.tuanji.bookkeeping.data.local.PendingCategories
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
 import com.tuanji.bookkeeping.data.local.entity.LedgerEntity
@@ -161,4 +160,12 @@ object MemoryPrefill {
         }
         return result
     }
+}
+
+fun MemoryField.displayLabel(): String = when (this) {
+    MemoryField.CATEGORY -> "分类"
+    MemoryField.PLATFORM -> "消费平台"
+    MemoryField.LEDGER -> "账本"
+    MemoryField.PAYMENT_ACCOUNT -> "支付账户"
+    MemoryField.PERSON -> "关联人"
 }

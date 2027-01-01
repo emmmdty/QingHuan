@@ -193,8 +193,8 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         isAppPausedState.value = false
-        appViewModel.refreshCaptureAuthorization()
-        appViewModel.refreshRecurringOccurrences()
+        appViewModel.capture.refreshCaptureAuthorization()
+        appViewModel.plans.refreshRecurringOccurrences()
         // 回到前台时刷新桌面小组件，补上在后台期间或上次保存后的数据变化。
         QuickBookkeepingWidgetProvider.requestRefresh(this)
     }
@@ -209,7 +209,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            appViewModel.lockIfEnabled()
+            appViewModel.privacy.lockIfEnabled()
         }
     }
 
@@ -261,15 +261,15 @@ fun TuanJiRootApp(
     onConsumedOpenChatSession: () -> Unit = {}
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
-    val isAppLocked by vm.isAppLocked.collectAsStateWithLifecycle()
-    val appLockNotice by vm.appLockNotice.collectAsStateWithLifecycle()
-    val testResult by vm.providerTestResult.collectAsStateWithLifecycle()
-    val isTestingProvider by vm.isTestingProvider.collectAsStateWithLifecycle()
-    val modelFetchState by vm.modelFetchState.collectAsStateWithLifecycle()
-    val importWizardState by vm.billImportWizardState.collectAsStateWithLifecycle()
+    val isAppLocked by vm.privacy.isAppLocked.collectAsStateWithLifecycle()
+    val appLockNotice by vm.privacy.appLockNotice.collectAsStateWithLifecycle()
+    val testResult by vm.providers.providerTestResult.collectAsStateWithLifecycle()
+    val isTestingProvider by vm.providers.isTestingProvider.collectAsStateWithLifecycle()
+    val modelFetchState by vm.providers.modelFetchState.collectAsStateWithLifecycle()
+    val importWizardState by vm.imports.billImportWizardState.collectAsStateWithLifecycle()
     val ledgerSelfCheckReport by vm.ledgerSelfCheckReport.collectAsStateWithLifecycle()
-    val reviewOpenRequest by vm.reviewOpenRequest.collectAsStateWithLifecycle()
-    val activeMemoryUndoTokens by vm.activeMemoryUndoTokens.collectAsStateWithLifecycle()
+    val reviewOpenRequest by vm.capture.reviewOpenRequest.collectAsStateWithLifecycle()
+    val activeMemoryUndoTokens by vm.sessions.activeMemoryUndoTokens.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val activity = LocalActivity.current as? ComponentActivity
@@ -380,7 +380,7 @@ fun TuanJiRootApp(
     LaunchedEffect("mine/guide" in routeStack, replayOnboarding) {
         if ("mine/guide" !in routeStack && !replayOnboarding) guideState.removeState("guide")
     }
-    val composerGeneration by vm.chatComposerGeneration.collectAsStateWithLifecycle()
+    val composerGeneration by vm.sessions.chatComposerGeneration.collectAsStateWithLifecycle()
     val voice = androidx.compose.runtime.key(composerGeneration) { rememberChatDictation() }
     val startVoice = rememberVoiceStart(voice)
     fun cancelAxisHold() {
@@ -436,14 +436,14 @@ fun TuanJiRootApp(
         if (state.isLoading || isAppLocked) return@LaunchedEffect
         onConsumedOpenChatSession()
         routeStack.clear()
-        vm.openChatSessionFromNotification(sid)
+        vm.sessions.openChatSessionFromNotification(sid)
         pagerState.animateScrollToPage(2)
     }
 
     LaunchedEffect(reviewOpenRequest, state.isLoading, isAppLocked) {
         if (reviewOpenRequest == null || state.isLoading || isAppLocked) return@LaunchedEffect
         if (routeStack.lastOrNull() != "home/review") pushRoute("home/review")
-        vm.consumeReviewOpenRequest()
+        vm.capture.consumeReviewOpenRequest()
     }
 
     LaunchedEffect(pendingLaunchAction, state.isLoading, isAppLocked) {
@@ -627,28 +627,28 @@ fun TuanJiRootApp(
                                     state = state,
                                     requestedAllLedgers = requestedAllLedgers,
                                     onScopeConsumed = { requestedAllLedgers = null },
-                                    onCopyAttachment = vm::copyAttachmentUri,
-                                    onDeleteAttachment = vm::deleteUnsavedAttachment,
-                                    observeTransactionsInRange = vm::observeTransactionsInRange,
-                                    observeTransactionsForLedger = vm::observeTransactionsForLedger,
-                                    observeEntitiesInRange = vm::observeEntitiesInRange,
-                                    observeOffsetTotalForTarget = vm::observeOffsetTotalForTarget,
-                                    loadTransaction = vm::loadTransaction,
+                                    onCopyAttachment = vm.entries::copyAttachmentUri,
+                                    onDeleteAttachment = vm.entries::deleteUnsavedAttachment,
+                                    observeTransactionsInRange = vm.entries::observeTransactionsInRange,
+                                    observeTransactionsForLedger = vm.entries::observeTransactionsForLedger,
+                                    observeEntitiesInRange = vm.entries::observeEntitiesInRange,
+                                    observeOffsetTotalForTarget = vm.entries::observeOffsetTotalForTarget,
+                                    loadTransaction = vm.entries::loadTransaction,
                                     onSaveTransaction = { payload, onResult ->
-                                        vm.saveEditorPayload(payload, onResult)
+                                        vm.entries.saveEditorPayload(payload, onResult)
                                     },
                                     onSaveEvent = { draft, onResult ->
-                                        vm.saveEvent(draft, onResult)
+                                        vm.plans.saveEvent(draft, onResult)
                                     },
-                                    onDeleteEvent = vm::deleteEvent,
+                                    onDeleteEvent = vm.plans::deleteEvent,
                                     onSettleEventBalance = { balance, amountCents, accountId, occurredAtMillis, platformId, note ->
-                                        vm.settleEventBalance(balance, amountCents, accountId, occurredAtMillis, platformId, note)
+                                        vm.plans.settleEventBalance(balance, amountCents, accountId, occurredAtMillis, platformId, note)
                                     },
-                                    onVoidEventSettlement = vm::voidEventSettlement,
-                                    onSaveTemplate = { vm.saveTemplate(it) },
-                                    recommendMemory = vm::recommendMemory,
-                                    onSaveMemoryRule = vm::saveMemoryRule,
-                                    onDeleteTransaction = vm::deleteTransaction,
+                                    onVoidEventSettlement = vm.plans::voidEventSettlement,
+                                    onSaveTemplate = { vm.plans.saveTemplate(it) },
+                                    recommendMemory = vm.sessions::recommendMemory,
+                                    onSaveMemoryRule = vm.memory::saveMemoryRule,
+                                    onDeleteTransaction = vm.entries::deleteTransaction,
                                     onOpenCalendar = { y, m, lid ->
                                         calendarYear = y
                                         calendarMonthZeroBased = m
@@ -672,66 +672,66 @@ fun TuanJiRootApp(
                                 1 -> StatsTabScreen(
                                     state = state,
                                     initialLedgerId = null,
-                                    observeStatsInRange = vm::observeStatsInRange,
+                                    observeStatsInRange = vm.entries::observeStatsInRange,
                                     onSelectTransaction = { id -> pendingQuickViewTxId = id },
                                     onAddManual = { ledger -> quickLedger = ledger; openQuickEditorTrigger++ }
                                 )
                                 2 -> AiChatScreen(
                                     showHeaderActions = !showOnboarding,
-                                    loadBills = vm::loadReviewBills,
-                                    streamingReply = vm.streamingReply,
-                                    activeChatTask = vm.activeChatTask,
-                                    backgroundActiveTaskCount = vm.backgroundActiveTaskCount,
-                                    onStopGeneration = vm::stopChatGeneration,
+                                    loadBills = vm.entries::loadReviewBills,
+                                    streamingReply = vm.sessions.streamingReply,
+                                    activeChatTask = vm.sessions.activeChatTask,
+                                    backgroundActiveTaskCount = vm.sessions.backgroundActiveTaskCount,
+                                    onStopGeneration = vm.sessions::stopChatGeneration,
                                     state = state,
                                     activeMemoryUndoTokens = activeMemoryUndoTokens,
-                                    onSendPrompt = vm::sendChatPrompt,
-                                    onSendDocument = vm::sendChatDocument,
-                                    onConfirmAiSend = vm::confirmAiSend,
-                                    onRejectAiSend = vm::rejectAiSendUseLocal,
-                                    onCancelAiSend = { pendingAiImageUri = vm.cancelAiSend() },
-                                    onConsumeRestoredInput = vm::consumeRestoredAiInput,
-                                    onConfirmDraft = vm::confirmAiDraft,
-                                    onConfirmAllDrafts = vm::confirmAllAiDrafts,
-                                    onUndoDraft = vm::undoAiDraft,
-                                    onCancelDrafts = vm::cancelAiDraftCard,
-                                    onUpdateDraft = vm::updateAiDraftInMessage,
-                                    onBatchEdit = vm::applyAiBatch,
-                                    onSnapshotAction = vm::applySnapshotDrafts,
-                                    onConfirmAssetDraft = vm::confirmAiAssetDraft,
-                                    onCancelAssetDraft = vm::cancelAiAssetDraft,
-                                    onUndoAssetDraft = vm::undoAiAssetDraft,
-                                    onUndoMemoryAction = vm::undoMemoryAction,
-                                    onUndoHarnessOperation = vm::undoHarnessOperation,
+                                    onSendPrompt = vm.chat::sendChatPrompt,
+                                    onSendDocument = vm.chat::sendChatDocument,
+                                    onConfirmAiSend = vm.chat::confirmAiSend,
+                                    onRejectAiSend = vm.chat::rejectAiSendUseLocal,
+                                    onCancelAiSend = { pendingAiImageUri = vm.sessions.cancelAiSend() },
+                                    onConsumeRestoredInput = vm.sessions::consumeRestoredAiInput,
+                                    onConfirmDraft = vm.drafts::confirmAiDraft,
+                                    onConfirmAllDrafts = vm.drafts::confirmAllAiDrafts,
+                                    onUndoDraft = vm.drafts::undoAiDraft,
+                                    onCancelDrafts = vm.drafts::cancelAiDraftCard,
+                                    onUpdateDraft = vm.drafts::updateAiDraftInMessage,
+                                    onBatchEdit = vm.drafts::applyAiBatch,
+                                    onSnapshotAction = vm.drafts::applySnapshotDrafts,
+                                    onConfirmAssetDraft = vm.drafts::confirmAiAssetDraft,
+                                    onCancelAssetDraft = vm.drafts::cancelAiAssetDraft,
+                                    onUndoAssetDraft = vm.drafts::undoAiAssetDraft,
+                                    onUndoMemoryAction = vm.sessions::undoMemoryAction,
+                                    onUndoHarnessOperation = vm.sessions::undoHarnessOperation,
                                     onConfirmHarnessCandidate = { row: AiHarnessCandidateItem ->
                                         val title = row.merchant.ifBlank { row.categoryName.ifBlank { "这笔账单" } }
-                                        vm.sendChatPrompt(
+                                        vm.chat.sendChatPrompt(
                                             "选择账单 ${row.stableId}（${row.occurredDate} ${title} ${com.tuanji.bookkeeping.domain.FormatUtils.formatYuan(row.amountCents)}），请继续执行刚才的操作。",
                                             null
                                         )
                                     },
                                     onOpenHarnessSettings = { pushRoute("mine/ai_voice") },
                                     onAppAction = { message ->
-                                        val action = com.tuanji.bookkeeping.ai.AiDraftPayloadCodec.decodeTextMeta(message.payloadJson)?.appAction
+                                        val action = com.tuanji.bookkeeping.ai.AiMessageCodec.decodeTextMeta(message.payloadJson)?.appAction
                                         if (action?.action == "OPEN") {
                                             if (action.value == "BUDGET") {
                                                 budgetYear = todayForRoutes.year
                                                 budgetMonthZeroBased = todayForRoutes.monthValue - 1
                                             }
                                             com.tuanji.bookkeeping.ai.AiAppTool.pages[action.value]?.let { pushRoute(it.second) }
-                                        } else vm.undoAppAction(message)
+                                        } else vm.sessions.undoAppAction(message)
                                     },
-                                    onConfirmHarnessDestructive = vm::confirmHarnessDestructiveAction,
-                                    onDismissHarnessDestructive = vm::dismissHarnessDestructiveAction,
-                                    onStartNewChat = vm::startNewChatSession,
-                                    onSelectSession = vm::selectChatSession,
-                                    onDeleteSession = vm::deleteChatSession,
+                                    onConfirmHarnessDestructive = vm.sessions::confirmHarnessDestructiveAction,
+                                    onDismissHarnessDestructive = vm.sessions::dismissHarnessDestructiveAction,
+                                    onStartNewChat = vm.sessions::startNewChatSession,
+                                    onSelectSession = vm.sessions::selectChatSession,
+                                    onDeleteSession = vm.sessions::deleteChatSession,
                                     onGoBillsTab = { allLedgers ->
                                         requestedAllLedgers = allLedgers
                                         navigateToTab(0)
                                     },
                                     onOpenProviderSettings = { pushRoute("ai/providers") },
-                                    onClearChatFilters = vm::clearChatFilters,
+                                    onClearChatFilters = vm.chat::clearChatFilters,
                                     onOpenHabits = { pushRoute("mine/taxonomy/habit") },
                                     onOpenHistory = { pushRoute("ai/history") },
                                     onOpenAutoBookkeeping = { pushRoute("mine/auto") },
@@ -758,18 +758,18 @@ fun TuanJiRootApp(
                                     savedAssetId = savedAssetId,
                                     onSavedAssetVisible = { savedAssetId = null },
                                     onSaveSnapshotPeriod = { id, title, date, note, entries ->
-                                        vm.saveSnapshotPeriod(id, title, date, note, entries) { showSavedAsset(0, it) }
+                                        vm.plans.saveSnapshotPeriod(id, title, date, note, entries) { showSavedAsset(0, it) }
                                     },
-                                    onDeleteSnapshotPeriod = vm::deleteSnapshotPeriod,
+                                    onDeleteSnapshotPeriod = vm.plans::deleteSnapshotPeriod,
                                     onSaveAmortizationItem = { item ->
                                         val tab = if (item.itemType == com.tuanji.bookkeeping.data.model.AmortizationItemType.SUBSCRIPTION) 2 else 1
-                                        vm.saveAmortizationItem(item) { showSavedAsset(tab, it) }
+                                        vm.plans.saveAmortizationItem(item) { showSavedAsset(tab, it) }
                                     },
-                                    onDeleteAmortizationItem = vm::deleteAmortizationItem,
-                                    onIncrementUsage = vm::incrementUsage,
-                                    onCreateRecurringFromSubscription = vm::createRecurringFromSubscription,
+                                    onDeleteAmortizationItem = vm.plans::deleteAmortizationItem,
+                                    onIncrementUsage = vm.plans::incrementUsage,
+                                    onCreateRecurringFromSubscription = vm.plans::createRecurringFromSubscription,
                                     onManageAccounts = { pushRoute("mine/taxonomy/accounts") },
-                                    loadEntitiesBetween = vm::loadEntitiesBetween
+                                    loadEntitiesBetween = vm.entries::loadEntitiesBetween
                                 )
                                 4 -> ManageAndSettingsScreen(
                                     state = state,
@@ -813,16 +813,16 @@ fun TuanJiRootApp(
                         onConsumedPendingEditTx = { pendingQuickEditTxId = null },
                         pendingViewTxId = pendingQuickViewTxId,
                         onConsumedPendingViewTx = { pendingQuickViewTxId = null },
-                        onCopyAttachment = vm::copyAttachmentUri,
-                        onDeleteAttachment = vm::deleteUnsavedAttachment,
-                        loadTransaction = vm::loadTransaction,
-                        observeOffsetTotalForTarget = vm::observeOffsetTotalForTarget,
-                        recommendMemory = vm::recommendMemory,
-                        onSaveMemoryRule = vm::saveMemoryRule,
-                        onSaveTemplate = vm::saveTemplate,
-                        onSaveTransaction = { payload, onResult -> vm.saveEditorPayload(payload, onResult) },
-                        onSaveEvent = { draft, onResult -> vm.saveEvent(draft, onResult) },
-                        onDeleteTransaction = vm::deleteTransaction,
+                        onCopyAttachment = vm.entries::copyAttachmentUri,
+                        onDeleteAttachment = vm.entries::deleteUnsavedAttachment,
+                        loadTransaction = vm.entries::loadTransaction,
+                        observeOffsetTotalForTarget = vm.entries::observeOffsetTotalForTarget,
+                        recommendMemory = vm.sessions::recommendMemory,
+                        onSaveMemoryRule = vm.memory::saveMemoryRule,
+                        onSaveTemplate = vm.plans::saveTemplate,
+                        onSaveTransaction = { payload, onResult -> vm.entries.saveEditorPayload(payload, onResult) },
+                        onSaveEvent = { draft, onResult -> vm.plans.saveEvent(draft, onResult) },
+                        onDeleteTransaction = vm.entries::deleteTransaction,
                         onManageCategories = { editorCategoryRoot = it }
                     )
 
@@ -832,18 +832,18 @@ fun TuanJiRootApp(
                             initialRootType = editorCategoryRoot ?: RootType.EXPENSE,
                                 state = state,
                                 onDismiss = dismiss,
-                                onSaveCategory = vm::saveCategory,
-                                onArchiveCategory = vm::archiveCategory,
-                                onSaveLedger = vm::saveLedger,
-                                onSetDefaultLedger = vm::setDefaultLedger,
-                                onArchiveLedger = vm::archiveLedger,
-                                onUnarchiveLedger = vm::unarchiveLedger,
-                                onSavePerson = vm::savePerson,
-                                onArchivePerson = vm::archivePerson,
-                                onSavePlatform = vm::savePlatform,
-                                onArchivePlatform = vm::archivePlatform,
-                                onSavePaymentAccount = vm::savePaymentAccount,
-                                onArchivePaymentAccount = vm::archivePaymentAccount
+                                onSaveCategory = vm.entries::saveCategory,
+                                onArchiveCategory = vm.entries::archiveCategory,
+                                onSaveLedger = vm.entries::saveLedger,
+                                onSetDefaultLedger = vm.entries::setDefaultLedger,
+                                onArchiveLedger = vm.entries::archiveLedger,
+                                onUnarchiveLedger = vm.entries::unarchiveLedger,
+                                onSavePerson = vm.entries::savePerson,
+                                onArchivePerson = vm.entries::archivePerson,
+                                onSavePlatform = vm.entries::savePlatform,
+                                onArchivePlatform = vm.entries::archivePlatform,
+                                onSavePaymentAccount = vm.entries::savePaymentAccount,
+                                onArchivePaymentAccount = vm.entries::archivePaymentAccount
                             )
                     }
                     // Keep the editor and the page that opened it mounted while managing categories.
@@ -893,9 +893,9 @@ fun TuanJiRootApp(
                                     state = state,
                                     initialYear = budgetYear,
                                     initialMonthZeroBased = budgetMonthZeroBased,
-                                    observeEntitiesInRange = vm::observeEntitiesInRange,
-                                    onSetBudget = vm::setBudget,
-                                    onCopyPreviousMonthBudget = vm::copyBudgetsFromPreviousMonth,
+                                    observeEntitiesInRange = vm.entries::observeEntitiesInRange,
+                                    onSetBudget = vm.entries::setBudget,
+                                    onCopyPreviousMonthBudget = vm.entries::copyBudgetsFromPreviousMonth,
                                     onDismiss = { popRoute() }
                                 )
                                 "bills/calendar" -> BillCalendarPage(
@@ -903,7 +903,7 @@ fun TuanJiRootApp(
                                     initialYear = calendarYear,
                                     initialMonthZeroBased = calendarMonthZeroBased,
                                     initialLedgerId = calendarLedgerId,
-                                    observeTransactionsInRange = vm::observeTransactionsInRange,
+                                    observeTransactionsInRange = vm.entries::observeTransactionsInRange,
                                     onSelectTransaction = { txId -> pendingQuickViewTxId = txId },
                                     onAddOnDate = { date, ledger ->
                                         quickDate = date
@@ -915,32 +915,32 @@ fun TuanJiRootApp(
                                 "mine/auto/accessibility" -> AccessibilityCapturePage(
                                     state = state,
                                     onBack = { popRoute() },
-                                    onSetEnabled = vm::setAccessibilityCaptureEnabled,
-                                    onSetAiClassifyEnabled = vm::setAccessibilityAiClassifyEnabled,
-                                    onSetAllowDetailPage = vm::setAccessibilityAllowDetailPage,
-                                    onSetFloatingBallTapScreenCapture = vm::setFloatingBallTapScreenCapture,
+                                    onSetEnabled = vm.capture::setAccessibilityCaptureEnabled,
+                                    onSetAiClassifyEnabled = vm.capture::setAccessibilityAiClassifyEnabled,
+                                    onSetAllowDetailPage = vm.capture::setAccessibilityAllowDetailPage,
+                                    onSetFloatingBallTapScreenCapture = vm.capture::setFloatingBallTapScreenCapture,
                                     onProviders = { pushRoute("ai/providers") },
                                     onPrivacy = { pushRoute("mine/data/security") },
                                     onOpenApps = { pushRoute("mine/auto/accessibility/apps") },
-                                    onRefreshAuthorization = vm::refreshCaptureAuthorization
+                                    onRefreshAuthorization = vm.capture::refreshCaptureAuthorization
                                 )
                                 "mine/auto/accessibility/apps" -> CaptureAppWhitelistPage(
                                     title = "允许自动记账的应用",
                                     selectedPackages = state.accessibilityAllowedPackages,
-                                    onSetPackageAllowed = vm::setAccessibilityAllowedPackage,
+                                    onSetPackageAllowed = vm.capture::setAccessibilityAllowedPackage,
                                     onBack = { popRoute() }
                                 )
                                 "mine/auto/notification" -> NotificationCapturePage(
                                     state = state,
                                     onBack = { popRoute() },
-                                    onSetEnabled = vm::setNotificationCaptureEnabled,
+                                    onSetEnabled = vm.capture::setNotificationCaptureEnabled,
                                     onOpenApps = { pushRoute("mine/auto/notification/apps") },
-                                    onRefreshAuthorization = vm::refreshCaptureAuthorization
+                                    onRefreshAuthorization = vm.capture::refreshCaptureAuthorization
                                 )
                                 "mine/auto/notification/apps" -> CaptureAppWhitelistPage(
                                     title = "允许捕获通知的应用",
                                     selectedPackages = state.notificationAllowedPackages,
-                                    onSetPackageAllowed = vm::setNotificationAllowedPackage,
+                                    onSetPackageAllowed = vm.capture::setNotificationAllowedPackage,
                                     onBack = { popRoute() }
                                 )
                                 "mine/taxonomy/categories",
@@ -959,27 +959,27 @@ fun TuanJiRootApp(
                                 }
                                 "mine/taxonomy/habit" -> HabitMemoryDialog(
                                     state = state,
-                                    onUpdateSettings = vm::updateMemorySettings,
-                                    onSaveAlias = vm::saveMemoryAlias,
-                                    onSetAliasEnabled = vm::setMemoryAliasEnabled,
-                                    onDeleteAlias = vm::deleteMemoryAlias,
-                                    onSaveRule = vm::saveMemoryRule,
-                                    onSetRuleEnabled = vm::setMemoryRuleEnabled,
-                                    onDeleteRule = vm::deleteMemoryRule,
-                                    onDeleteEvidenceGroup = vm::deleteMemoryEvidenceGroup,
-                                    onClearMemory = vm::clearPersonalMemory,
+                                    onUpdateSettings = vm.memory::updateMemorySettings,
+                                    onSaveAlias = vm.memory::saveMemoryAlias,
+                                    onSetAliasEnabled = vm.memory::setMemoryAliasEnabled,
+                                    onDeleteAlias = vm.memory::deleteMemoryAlias,
+                                    onSaveRule = vm.memory::saveMemoryRule,
+                                    onSetRuleEnabled = vm.memory::setMemoryRuleEnabled,
+                                    onDeleteRule = vm.memory::deleteMemoryRule,
+                                    onDeleteEvidenceGroup = vm.memory::deleteMemoryEvidenceGroup,
+                                    onClearMemory = vm.sessions::clearPersonalMemory,
                                     onDismiss = { popRoute() }
                                 )
                                 "mine/data" -> DataManagementPage(
                                     state = state,
                                     onBack = { popRoute() },
                                     onOpenImportWizard = { pushRoute("data/import") },
-                                    onExportEncryptedBackup = vm::exportEncryptedBackupToUri,
-                                    onExportBackupJson = vm::exportBackupToUri,
-                                    onImportBackupJson = vm::importBackupFromUri,
-                                    onExportBillsCsv = vm::exportCsvToUri,
-                                    onLoadDemoData = vm::loadDemoData,
-                                    onClearAllRecords = vm::clearAllUserRecords,
+                                    onExportEncryptedBackup = vm.backup::exportEncryptedBackupToUri,
+                                    onExportBackupJson = vm.backup::exportBackupToUri,
+                                    onImportBackupJson = vm.backup::importBackupFromUri,
+                                    onExportBillsCsv = vm.backup::exportCsvToUri,
+                                    onLoadDemoData = vm.backup::loadDemoData,
+                                    onClearAllRecords = vm.backup::clearAllUserRecords,
                                     onOpenRecycle = { pushRoute("mine/data/recycle") },
                                     onOpenSecurity = { pushRoute("mine/data/security") },
                                     onRunLedgerSelfCheck = vm::runLedgerSelfCheck,
@@ -988,17 +988,17 @@ fun TuanJiRootApp(
                                 )
                                 "mine/data/security" -> LocalSecurityDialog(
                                     state = state,
-                                    onEnableAppLock = vm::enableAppLockWithPin,
-                                    onDisableAppLock = vm::disableAppLockWithPin,
-                                    onChangeAppLockPin = vm::changeAppLockPin,
-                                    onSetBiometricEnabled = vm::setBiometricUnlockEnabled,
-                                    onSetBlockScreenshotsEnabled = vm::setBlockScreenshotsEnabled,
-                                    onSetHideInRecentsEnabled = vm::setHideInRecentsEnabled,
-                                    onSetAiSendScope = vm::setAiSendScope,
-                                    onSetAiContextScopesEnabled = vm::setAiContextScopesEnabled,
-                                    onSetLocalLedgerHarnessEnabled = vm::setLocalLedgerHarnessEnabled,
-                                    onResetAiTextGrants = vm::resetAiTextGrants,
-                                    onRestoreLatestSafetySnapshot = vm::restoreLatestSafetySnapshot,
+                                    onEnableAppLock = vm.privacy::enableAppLockWithPin,
+                                    onDisableAppLock = vm.privacy::disableAppLockWithPin,
+                                    onChangeAppLockPin = vm.privacy::changeAppLockPin,
+                                    onSetBiometricEnabled = vm.privacy::setBiometricUnlockEnabled,
+                                    onSetBlockScreenshotsEnabled = vm.privacy::setBlockScreenshotsEnabled,
+                                    onSetHideInRecentsEnabled = vm.privacy::setHideInRecentsEnabled,
+                                    onSetAiSendScope = vm.sessions::setAiSendScope,
+                                    onSetAiContextScopesEnabled = vm.sessions::setAiContextScopesEnabled,
+                                    onSetLocalLedgerHarnessEnabled = vm.sessions::setAiEnabled,
+                                    onResetAiTextGrants = vm.sessions::resetAiTextGrants,
+                                    onRestoreLatestSafetySnapshot = vm.backup::restoreLatestSafetySnapshot,
                                     onDismiss = { popRoute() }
                                 )
                                 "mine/ai_voice" -> AiAndVoiceHubPage(
@@ -1008,7 +1008,7 @@ fun TuanJiRootApp(
                                     onOpenSessions = { pushRoute("ai/history") },
                                     onOpenPlugins = { pushRoute("mine/plugins") },
                                     onOpenHabits = { pushRoute("mine/taxonomy/habit") },
-                                    onSetLocalLedgerHarnessEnabled = vm::setLocalLedgerHarnessEnabled
+                                    onSetLocalLedgerHarnessEnabled = vm.sessions::setAiEnabled
                                 )
                                 "mine/catalog" -> CatalogDirectoryHubPage(
                                     state = state,
@@ -1031,7 +1031,7 @@ fun TuanJiRootApp(
                                     tapScreenCapture = state.floatingBallTapScreenCapture,
                                     onBack = { popRoute() },
                                     onSetFloatingBallEnabled = vm::setFloatingBallEnabled,
-                                    onSetTapScreenCapture = vm::setFloatingBallTapScreenCapture
+                                    onSetTapScreenCapture = vm.capture::setFloatingBallTapScreenCapture
                                 )
                                 "mine/appearance/widget" -> WidgetGuidePage(onBack = { popRoute() })
                                 "mine/guide" -> guideState.SaveableStateProvider("guide") {
@@ -1053,54 +1053,54 @@ fun TuanJiRootApp(
                                 "mine/about" -> AboutAppPage(onBack = { popRoute() })
                                 "mine/data/recycle" -> RecycleBinFullScreenPage(
                                     state = state,
-                                    onRestore = vm::restoreTransaction,
-                                    onPermanentlyDelete = vm::permanentlyDeleteTransaction,
-                                    onRestoreEvent = vm::restoreEvent,
-                                    onPermanentlyDeleteEvent = vm::permanentlyDeleteEvent,
-                                    onEmptyAll = vm::emptyRecycleBin,
+                                    onRestore = vm.entries::restoreTransaction,
+                                    onPermanentlyDelete = vm.entries::permanentlyDeleteTransaction,
+                                    onRestoreEvent = vm.plans::restoreEvent,
+                                    onPermanentlyDeleteEvent = vm.plans::permanentlyDeleteEvent,
+                                    onEmptyAll = vm.entries::emptyRecycleBin,
                                     onDismiss = { popRoute() }
                                 )
                                 "data/import" -> BillImportWizardDialog(
                                     state = state,
                                     wizardState = importWizardState,
-                                    onSelectSource = vm::setImportWizardSource,
-                                    onSelectTargetLedger = vm::setImportWizardTargetLedger,
-                                    onPickFile = vm::parseImportWizardFile,
-                                    onToggleItemSelected = vm::setImportWizardItemSelected,
-                                    onToggleSelectAll = vm::toggleImportWizardSelectAll,
-                                    onUpdateItem = vm::updateImportWizardItem,
-                                    onLoadExistingFingerprints = vm::loadExistingFingerprints,
+                                    onSelectSource = vm.imports::setImportWizardSource,
+                                    onSelectTargetLedger = vm.imports::setImportWizardTargetLedger,
+                                    onPickFile = vm.imports::parseImportWizardFile,
+                                    onToggleItemSelected = vm.imports::setImportWizardItemSelected,
+                                    onToggleSelectAll = vm.imports::toggleImportWizardSelectAll,
+                                    onUpdateItem = vm.imports::updateImportWizardItem,
+                                    onLoadExistingFingerprints = vm.imports::loadExistingFingerprints,
                                     onConfirmImport = { items, ledgerId ->
-                                        vm.importExternalBills(items, ledgerId)
-                                        vm.clearImportWizardState()
+                                        vm.imports.importExternalBills(items, ledgerId)
+                                        vm.imports.clearImportWizardState()
                                     },
                                     onDismiss = { popRoute() }
                                 )
                                 "home/review" -> ReviewInboxDialog(
                                     state = state,
                                     onOpenNotification = { pushRoute("mine/auto/notification") },
-                                    loadReconciliation = vm::loadReviewReconciliation,
-                                    onConfirm = vm::confirmReviewDraft,
-                                    onIgnore = vm::ignoreReviewDraft,
-                                    onUndo = vm::undoConfirmedReviewDraft,
-                                    onUpdate = vm::updateReviewDraft,
+                                    loadReconciliation = vm.review::loadReviewReconciliation,
+                                    onConfirm = vm.review::confirmReviewDraft,
+                                    onIgnore = vm.review::ignoreReviewDraft,
+                                    onUndo = vm.review::undoConfirmedReviewDraft,
+                                    onUpdate = vm.review::updateReviewDraft,
                                     onDismiss = { popRoute() }
                                 )
                                 "home/recurring" -> RecurringBillsDialog(
                                     state = state,
-                                    onSaveRule = { rule -> vm.saveRecurringBill(rule) },
-                                    onConfirmOccurrence = vm::confirmRecurringOccurrence,
-                                    onUndoOccurrence = vm::undoRecurringOccurrence,
-                                    onSkipOccurrence = vm::skipRecurringOccurrence,
-                                    onCancelRule = vm::cancelRecurringBill,
-                                    onRefresh = vm::refreshRecurringOccurrences,
+                                    onSaveRule = { rule -> vm.plans.saveRecurringBill(rule) },
+                                    onConfirmOccurrence = vm.plans::confirmRecurringOccurrence,
+                                    onUndoOccurrence = vm.plans::undoRecurringOccurrence,
+                                    onSkipOccurrence = vm.plans::skipRecurringOccurrence,
+                                    onCancelRule = vm.plans::cancelRecurringBill,
+                                    onRefresh = vm.plans::refreshRecurringOccurrences,
                                     onDismiss = { popRoute() }
                                 )
                                 "home/receivables" -> EventBalancesDialog(
                                     state = state,
-                                    onSaveEvent = vm::saveEvent,
+                                    onSaveEvent = vm.plans::saveEvent,
                                     onSettle = { balance, amountCents, accountId, occurredAtMillis, platformId, note ->
-                                        vm.settleEventBalance(balance, amountCents, accountId, occurredAtMillis, platformId, note)
+                                        vm.plans.settleEventBalance(balance, amountCents, accountId, occurredAtMillis, platformId, note)
                                     },
                                     onDismiss = { popRoute() }
                                 )
@@ -1108,53 +1108,53 @@ fun TuanJiRootApp(
                                     state = state,
                                     onBack = { popRoute() },
                                     onCreateTemplate = { creatingTemplate = true; openQuickEditorTrigger++ },
-                                    onDeleteTemplate = vm::deleteTemplate,
+                                    onDeleteTemplate = vm.plans::deleteTemplate,
                                     onApplyTemplate = { template -> pendingTemplate = template },
-                                    onQuickAddTemplate = vm::quickAddTemplate
+                                    onQuickAddTemplate = vm.plans::quickAddTemplate
                                 )
                                 "ai/history" -> ChatHistoryPage(
                                     sessions = state.chatSessions,
                                     allMessages = state.activeChatMessages,
                                     activeSessionId = state.activeSessionId,
                                     pinnedSessionIds = state.pinnedSessionIds,
-                                    loadAllMessages = vm::loadChatHistoryMessages,
+                                    loadAllMessages = vm.sessions::loadChatHistoryMessages,
                                     onDismiss = { popRoute() },
-                                    onClearContext = { vm.clearCurrentContext(); popRoute() },
+                                    onClearContext = { vm.sessions.clearCurrentContext(); popRoute() },
                                     onNewChat = {
-                                        vm.startNewChatSession()
+                                        vm.sessions.startNewChatSession()
                                         routeStack.clear()
                                         navigateToTab(2)
                                     },
                                     onSelectSession = { sid ->
-                                        vm.selectChatSession(sid)
+                                        vm.sessions.selectChatSession(sid)
                                         routeStack.clear()
                                         navigateToTab(2)
                                     },
-                                    onTogglePin = vm::togglePinnedSession,
-                                    onRenameSession = vm::renameChatSession,
-                                    onDeleteSession = vm::deleteChatSession
+                                    onTogglePin = vm.sessions::togglePinnedSession,
+                                    onRenameSession = vm.sessions::renameChatSession,
+                                    onDeleteSession = vm.sessions::deleteChatSession
                                 )
                                 "ai/providers" -> AiProvidersManagerDialog(
                                     providers = state.aiProviders,
-                                    loadUsageMessages = vm::loadChatHistoryMessages,
+                                    loadUsageMessages = vm.sessions::loadChatHistoryMessages,
                                     testResult = testResult,
                                     isTestingProvider = isTestingProvider,
                                     modelFetchState = modelFetchState,
                                     onDismiss = {
-                                        vm.clearModelFetchState()
+                                        vm.providers.clearModelFetchState()
                                         popRoute()
                                     },
                                     onOpenPrivacySecurity = { pushRoute("mine/data/security") },
-                                    onSave = vm::saveAiProvider,
-                                    onSetActive = vm::setActiveAiProvider,
+                                    onSave = vm.providers::saveAiProvider,
+                                    onSetActive = vm.providers::setActiveAiProvider,
                                     aiEnabled = state.aiEnabled,
-                                    onSetAiEnabled = vm::setAiEnabled,
+                                    onSetAiEnabled = vm.sessions::setAiEnabled,
                                     aiReminders = state.aiReminders,
                                     onSetAiReminders = vm::setAiReminders,
-                                    onDelete = vm::deleteAiProvider,
-                                    onTest = vm::testAiProvider,
-                                    onFetchModels = vm::fetchModelsForProvider,
-                                    onClearModelFetch = vm::clearModelFetchState
+                                    onDelete = vm.providers::deleteAiProvider,
+                                    onTest = vm.providers::testAiProvider,
+                                    onFetchModels = vm.providers::fetchModelsForProvider,
+                                    onClearModelFetch = vm.providers::clearModelFetchState
                                 )
                                 else -> LaunchedEffect(currentRoute) { popRoute() }
                             }
@@ -1239,8 +1239,8 @@ fun TuanJiRootApp(
         if (isAppLocked) {
             AppLockOverlay(
                 biometricEnabled = state.biometricUnlockEnabled,
-                onVerifyPin = vm::verifyUnlockPin,
-                onBiometricUnlocked = vm::unlockByBiometric,
+                onVerifyPin = vm.privacy::verifyUnlockPin,
+                onBiometricUnlocked = vm.privacy::unlockByBiometric,
                 lockoutNotice = appLockNotice
             )
         }
@@ -1252,7 +1252,7 @@ private fun ToastSnackbarEffect(
     vm: TuanJiViewModel,
     snackbarHostState: SnackbarHostState
 ) {
-    val toastEvent by vm.toastEvent.collectAsStateWithLifecycle()
+    val toastEvent by vm.runtime.toastEvent.collectAsStateWithLifecycle()
     LaunchedEffect(toastEvent?.id) {
         val event = toastEvent ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
@@ -1264,7 +1264,7 @@ private fun ToastSnackbarEffect(
         if (result == SnackbarResult.ActionPerformed) {
             event.onAction?.invoke()
         }
-        vm.clearToast(event.id)
+        vm.runtime.clearToast(event.id)
     }
 }
 

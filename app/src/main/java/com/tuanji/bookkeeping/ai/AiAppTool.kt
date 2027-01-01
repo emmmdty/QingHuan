@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
 import com.tuanji.bookkeeping.core.model.MoneyParseResult
 import com.tuanji.bookkeeping.core.model.MoneyParser
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
@@ -44,6 +45,8 @@ internal object AiAppTool {
         "BUDGET" to ("预算" to "bills/budget")
     )
     private val keywords = linkedMapOf(
+        "通知捕获" to "NOTIFICATIONS", "资产数字" to "SECURITY", "聊过的对话" to "HISTORY",
+        "历史对话" to "HISTORY", "账单文件导进来" to "IMPORT", "导成表格" to "DATA",
         "无障碍" to "ACCESSIBILITY", "通知使用权" to "NOTIFICATIONS", "通知权限" to "NOTIFICATIONS",
         "自动记账" to "AUTO", "应用锁" to "SECURITY", "隐私" to "SECURITY", "防截屏" to "SECURITY",
         "备份" to "DATA", "导出" to "DATA", "数据管理" to "DATA", "导入" to "IMPORT",
@@ -56,7 +59,7 @@ internal object AiAppTool {
     fun page(text: String): String? {
         val compact = text.filterNot(Char::isWhitespace)
         if (Regex("清空|永久删除|删除账单|批量|记一笔|同时|然后|快照|检查点").containsMatchIn(compact)) return null
-        if (compact !in keywords && !Regex("打开|启用|授权|关闭|配置|切换|更换|改成|设为|设到|设置|调整|改为|调为|调到|开启|跳转|隐藏|备份|导入|导出|怎么|如何|在哪里|在哪儿").containsMatchIn(compact)) return null
+        if (compact !in keywords && !Regex("打开|启用|授权|关闭|配置|切换|更换|换成|换个|改成|改到|设为|设到|设置|调整|改为|调为|调到|开启|跳转|隐藏|藏起来|备份|导入|导进来|导出|导成表格|怎么|如何|在哪里|在哪儿").containsMatchIn(compact)) return null
         return keywords.entries.firstOrNull { it.key in compact }?.value
     }
     fun open(target: String, usage: AiUsageMetrics? = null): AiChatMessageEntity? {
@@ -85,7 +88,7 @@ internal object AiAppTool {
                 reply("$month 总预算设为 ${FormatUtils.formatYuan(cents)}", AppAction("SET_BUDGET", cents.toString(), month.toString()), usage)
             }
             "HIDE_ASSETS" -> {
-                if (value != "true" || request !in setOf("隐藏资产金额", "资产金额隐藏", "资产金额设为隐藏")) return null
+                if (value != "true" || !Regex("隐藏资产(?:金额|数字)|资产(?:金额|数字)(?:设为隐藏|先?隐藏|先?藏起来)").matches(request)) return null
                 reply("已隐藏资产金额", AppAction("HIDE_ASSETS", value), usage)
             }
             else -> null
@@ -93,6 +96,6 @@ internal object AiAppTool {
     }
     private fun reply(content: String, app: AppAction, usage: AiUsageMetrics?) = AiChatMessageEntity(
         role = ChatRole.ASSISTANT, content = content,
-        payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = usage, appAction = app))
+        payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = usage, appAction = app))
     )
 }

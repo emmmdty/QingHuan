@@ -1,17 +1,18 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import com.tuanji.bookkeeping.ai.AiChatHistoryFilter
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiMemoryActionMeta
 import com.tuanji.bookkeeping.ai.AiPromptBuilder
 import com.tuanji.bookkeeping.ai.AiPromptCatalogs
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.AiTextMessagePayload
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.domain.MemoryPrefill
 import com.tuanji.bookkeeping.domain.MemoryPrefillCatalog
-import com.tuanji.bookkeeping.ai.MemoryCommandExecutor
-import com.tuanji.bookkeeping.ai.MemoryCommandGateway
+import com.tuanji.bookkeeping.data.repository.MemoryCommandExecutor
+import com.tuanji.bookkeeping.data.repository.MemoryCommandGateway
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
 import com.tuanji.bookkeeping.data.local.entity.LedgerEntity
@@ -374,7 +375,7 @@ class AiMemoryAutoCrudTest {
 
     @Test
     fun privacyIsolation_memoryTurnsExcludedFromOnlineHistoryAndPrompt() {
-        val memoryMeta = AiDraftPayloadCodec.encodeTextMeta(
+        val memoryMeta = AiMessageCodec.encodeTextMeta(
             AiTextMessagePayload(memoryAction = AiMemoryActionMeta(summary = "已记住习惯：秘密小店 → 奶茶咖啡", undoToken = "tok1"))
         )
         val messages = listOf(

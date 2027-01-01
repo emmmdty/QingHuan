@@ -10,15 +10,15 @@ import com.tuanji.bookkeeping.data.local.DemoData
 import com.tuanji.bookkeeping.data.local.PendingCategories
 import com.tuanji.bookkeeping.data.local.SeedData
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase
-import com.tuanji.bookkeeping.ai.AccessibilityAiClassification
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
-import com.tuanji.bookkeeping.ai.AiSnapshotDraft
+import com.tuanji.bookkeeping.domain.AccessibilityAiClassification
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiSnapshotDraft
 import com.tuanji.bookkeeping.domain.ReconciliationAdapters
 import com.tuanji.bookkeeping.engine.bookkeeping.CrossSourceReconciler
-import com.tuanji.bookkeeping.ai.SnapshotAction
-import com.tuanji.bookkeeping.ai.chatSignature
-import com.tuanji.bookkeeping.ai.AiDraftUndoGuard
+import com.tuanji.bookkeeping.domain.SnapshotAction
+import com.tuanji.bookkeeping.domain.chatSignature
+import com.tuanji.bookkeeping.domain.AiDraftUndoGuard
 import com.tuanji.bookkeeping.domain.DraftCatalog
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.local.entity.AiChatSessionEntity
@@ -38,7 +38,6 @@ import com.tuanji.bookkeeping.data.local.entity.RecurringOccurrenceEntity
 import com.tuanji.bookkeeping.data.local.entity.SnapshotPeriodWithEntries
 import com.tuanji.bookkeeping.data.local.entity.TemplateEntity
 import com.tuanji.bookkeeping.data.local.entity.TransactionEntity
-import com.tuanji.bookkeeping.ai.MemoryCommandGateway
 import com.tuanji.bookkeeping.data.local.entity.TransactionWithDetails
 import com.tuanji.bookkeeping.data.model.OffsetKind
 import com.tuanji.bookkeeping.data.model.RecurringCycle
@@ -1880,7 +1879,7 @@ class BookkeepingRepository(
     }
 
     internal suspend fun checkedBatchMessage(
-        message: AiChatMessageEntity, plan: com.tuanji.bookkeeping.ai.BatchEditPlan?
+        message: AiChatMessageEntity, plan: com.tuanji.bookkeeping.domain.BatchEditPlan?
     ): AiChatMessageEntity = db.withTransaction {
         val stale = "草稿已变化，请重新核对"
         val current = requireNotNull(db.aiChatDao().messageInSession(message.id, message.sessionId)) { stale }
@@ -1981,6 +1980,3 @@ class BookkeepingRepository(
         }
     }
 }
-
-
-

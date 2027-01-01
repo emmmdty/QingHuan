@@ -95,7 +95,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import com.tuanji.bookkeeping.ai.AiUsageParser
-import com.tuanji.bookkeeping.ai.AiUsageMetrics
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -1247,7 +1247,7 @@ internal fun TaxonomyManagerDialog(
     var editColorHex by remember { mutableLongStateOf(defaultColor) }
     // Preserve non-editable metadata when editing existing records!
     var editIsDefault by remember { mutableStateOf(false) }
-    var editSortOrder by remember { mutableStateOf(0) }
+    var editSortOrder by remember { mutableIntStateOf(0) }
     var editLastFour by remember { mutableStateOf("") }
 
     var pendingDeleteLabel by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }

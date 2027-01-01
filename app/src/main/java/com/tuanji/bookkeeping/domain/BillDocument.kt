@@ -34,7 +34,7 @@ class BillDocument(val name: String, val text: String, val pages: List<ByteArray
                     val raw = if (bytes.size > 1 && ((bytes[0].toInt() == -1 && bytes[1].toInt() == -2) ||
                             (bytes[0].toInt() == -2 && bytes[1].toInt() == -1))) {
                         bytes.toString(Charsets.UTF_16).removePrefix("\uFEFF")
-                    } else ExternalBillImporter.decodeBytesSmart(bytes)
+                    } else BillsCsvCodec.decode(bytes)
                     require(raw.none { it == '\u0000' || it == '\uFFFD' }) { "文字无法解码，请另存为 UTF-8" }
                     raw.trim()
                 }

@@ -1,15 +1,16 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
-import com.tuanji.bookkeeping.ai.AiDraftPayload
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiDraftPayload
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.data.local.entity.TransactionEntity
 import com.tuanji.bookkeeping.data.model.RootType
-import com.tuanji.bookkeeping.ai.AiSendScope
+import com.tuanji.bookkeeping.domain.AiSendScope
 import com.tuanji.bookkeeping.ai.AiUsageParser
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
@@ -81,9 +82,9 @@ class ChatGenerationTest {
                 vm.uiState.first { !it.isLoading }
                 assertNull(repo.getActiveAiProvider())
                 val saved = CompletableDeferred<Boolean>()
-                withContext(Dispatchers.Main) { vm.saveAiProvider(provider) { saved.complete(it) } }
+                withContext(Dispatchers.Main) { vm.providers.saveAiProvider(provider) { saved.complete(it) } }
                 assertTrue(saved.await())
-                withContext(Dispatchers.Main) { vm.setAiEnabled(true) }
+                withContext(Dispatchers.Main) { vm.sessions.setAiEnabled(true) }
                 vm.uiState.first { it.aiEnabled }
                 providerId = checkNotNull(repo.getActiveAiProvider()).id
                 vm.uiState.first { it.activeProvider?.id == providerId }
@@ -95,7 +96,7 @@ class ChatGenerationTest {
                 val before = repo.countActiveTransactions()
 
                 // 1) 不记账硬边界纯本地直出，不弹窗也不联网
-                withContext(Dispatchers.Main) { vm.sendChatPrompt("不用记账", null) }
+                withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("不用记账", null) }
                 val sid = vm.uiState.first { it.activeSessionId != null }.activeSessionId!!
                 session = sid
                 while (repo.getMessagesForSession(sid).count { it.role == ChatRole.ASSISTANT } < 1) {
@@ -106,25 +107,25 @@ class ChatGenerationTest {
                 assertEquals(ChatPayloadType.TEXT, repo.getMessagesForSession(sid).last().payloadType)
 
                 // 2) 在线模型开启后，首次查账/复盘弹出一次性服务商告知；选择仅本地处理不发网络
-                withContext(Dispatchers.Main) { vm.sendChatPrompt("帮我复盘本月收支", null) }
+                withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("帮我复盘本月收支", null) }
                 val preview = vm.uiState.first { it.pendingAiSendPreview != null }.pendingAiSendPreview!!
                 assertTrue(preview.isOneTimeNotice)
-                withContext(Dispatchers.Main) { vm.rejectAiSendUseLocal() }
+                withContext(Dispatchers.Main) { vm.chat.rejectAiSendUseLocal() }
                 while (repo.getMessagesForSession(sid).count { it.role == ChatRole.ASSISTANT } < 2) {
                     delay(20)
                 }
                 vm.uiState.first { !it.isAiThinking && it.pendingAiSendPreview == null }
                 val localReport = repo.getMessagesForSession(sid).last { it.role == ChatRole.ASSISTANT }
                 assertEquals(ChatPayloadType.ANALYSIS_REPORT, localReport.payloadType)
-                assertFalse(checkNotNull(AiDraftPayloadCodec.decodeAnalysis(localReport.payloadJson)).noMatches)
+                assertFalse(checkNotNull(AiMessageCodec.decodeAnalysis(localReport.payloadJson)).noMatches)
 
                 // 3) 确认一次告知后，后续复盘不再重复弹窗
-                withContext(Dispatchers.Main) { vm.sendChatPrompt("帮我复盘本月收支", null) }
+                withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("帮我复盘本月收支", null) }
                 vm.uiState.first { it.pendingAiSendPreview != null }
-                withContext(Dispatchers.Main) { vm.confirmAiSend() }
+                withContext(Dispatchers.Main) { vm.chat.confirmAiSend() }
                 repeat(2) { round ->
                     if (round == 1) {
-                        withContext(Dispatchers.Main) { vm.sendChatPrompt("帮我复盘本月支出", null) }
+                        withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("帮我复盘本月支出", null) }
                     }
                     server.accept().use { socket ->
                         readHttpRequestBody(socket)
@@ -138,10 +139,10 @@ class ChatGenerationTest {
                 }
 
                 // 4) 重置告知后再次联网会重新提示一次
-                withContext(Dispatchers.Main) { vm.resetAiTextGrants() }
-                withContext(Dispatchers.Main) { vm.sendChatPrompt("帮我复盘本月收支", null) }
+                withContext(Dispatchers.Main) { vm.sessions.resetAiTextGrants() }
+                withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("帮我复盘本月收支", null) }
                 vm.uiState.first { it.pendingAiSendPreview != null }
-                withContext(Dispatchers.Main) { vm.cancelAiSend() }
+                withContext(Dispatchers.Main) { vm.sessions.cancelAiSend() }
                 assertEquals(before, repo.countActiveTransactions())
             }
         } finally {
@@ -182,8 +183,8 @@ class ChatGenerationTest {
                     payloadJson = AiDraftPayloadCodec.encode(drafts)
                 )
             )
-            withContext(Dispatchers.Main) { vm.selectChatSession(sessionId) }
-            withContext(Dispatchers.Main) { vm.sendChatPrompt("取消这两笔草稿", null) }
+            withContext(Dispatchers.Main) { vm.sessions.selectChatSession(sessionId) }
+            withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("取消这两笔草稿", null) }
             withTimeout(10_000) {
                 while (true) {
                     val messages = repo.getMessagesForSession(sessionId)
@@ -222,20 +223,20 @@ class ChatGenerationTest {
                 assertNull(repo.getActiveAiProvider())
                 val before = repo.countActiveTransactions()
                 val saved = CompletableDeferred<Boolean>()
-                withContext(Dispatchers.Main) { vm.saveAiProvider(provider) { saved.complete(it) } }
+                withContext(Dispatchers.Main) { vm.providers.saveAiProvider(provider) { saved.complete(it) } }
                 assertTrue(saved.await())
-                withContext(Dispatchers.Main) { vm.setAiEnabled(true) }
+                withContext(Dispatchers.Main) { vm.sessions.setAiEnabled(true) }
                 vm.uiState.first { it.aiEnabled }
                 providerId = checkNotNull(repo.getActiveAiProvider()).id
                 vm.uiState.first { it.activeProvider?.id == providerId }
 
                 var noticed = false
                 suspend fun request(prompt: String, analysis: Boolean, respond: suspend (Socket, Long) -> Unit) {
-                    withContext(Dispatchers.Main) { vm.sendChatPrompt(prompt, null) }
+                    withContext(Dispatchers.Main) { vm.chat.sendChatPrompt(prompt, null) }
                     if (!noticed) {
                         val preview = vm.uiState.first { it.pendingAiSendPreview != null }.pendingAiSendPreview!!
                         assertTrue(preview.isOneTimeNotice)
-                        withContext(Dispatchers.Main) { vm.confirmAiSend() }
+                        withContext(Dispatchers.Main) { vm.chat.confirmAiSend() }
                         noticed = true
                     }
                     server.accept().use { socket ->
@@ -245,20 +246,20 @@ class ChatGenerationTest {
                         sessions.add(sid)
                         if (analysis) {
                             socket.sendFirstStreamDelta("本月", partial = true)
-                            assertTrue("工具参数不能流入聊天气泡", vm.streamingReply.value.isNullOrEmpty())
-                        } else assertEquals("", vm.streamingReply.value)
+                            assertTrue("工具参数不能流入聊天气泡", vm.sessions.streamingReply.value.isNullOrEmpty())
+                        } else assertEquals("", vm.sessions.streamingReply.value)
                         respond(socket, sid)
                     }
                     vm.uiState.first { !it.isAiThinking }
-                    vm.streamingReply.first { it == null }
+                    vm.sessions.streamingReply.first { it == null }
                 }
 
                 val query = "帮我复盘本月收支"
                 val draft = "午饭28元"
                 for (prompt in listOf(query, draft)) {
                     request(prompt, prompt == query) { socket, _ ->
-                        withContext(Dispatchers.Main) { vm.stopChatGeneration() }
-                        assertEquals("已停止生成", vm.toastEvent.value?.message)
+                        withContext(Dispatchers.Main) { vm.sessions.stopChatGeneration() }
+                        assertEquals("已停止生成", vm.runtime.toastEvent.value?.message)
                         socket.assertDisconnected()
                     }
                 }
@@ -270,7 +271,7 @@ class ChatGenerationTest {
 
                 // 开启新会话时不中断原会话后台续跑，原会话照常完成落库，互不串话
                 request(query, true) { socket, _ ->
-                    withContext(Dispatchers.Main) { vm.startNewChatSession() }
+                    withContext(Dispatchers.Main) { vm.sessions.startNewChatSession() }
                     vm.uiState.first { it.activeSessionId == null }
                     socket.getOutputStream().write((
                         "data: {\"choices\":[{\"delta\":{\"content\":\"后台续跑完成\\\"}\"}}]}\n\n" +
@@ -298,7 +299,7 @@ class ChatGenerationTest {
                 assertEquals("本月支出平稳", report.content)
                 assertEquals(20, AiUsageParser.extractMessageUsage(report)?.totalTokens)
                 request(query, true) { socket, sid ->
-                    withContext(Dispatchers.Main) { vm.deleteChatSession(sid) }
+                    withContext(Dispatchers.Main) { vm.sessions.deleteChatSession(sid) }
                     socket.assertDisconnected()
                 }
                 vm.uiState.first { it.activeSessionId == null }
@@ -333,18 +334,18 @@ class ChatGenerationTest {
             withTimeout(30_000) {
                 vm.uiState.first { !it.isLoading }
                 val saved = CompletableDeferred<Boolean>()
-                withContext(Dispatchers.Main) { vm.saveAiProvider(provider) { saved.complete(it) } }
+                withContext(Dispatchers.Main) { vm.providers.saveAiProvider(provider) { saved.complete(it) } }
                 assertTrue(saved.await())
-                withContext(Dispatchers.Main) { vm.setAiEnabled(true) }
+                withContext(Dispatchers.Main) { vm.sessions.setAiEnabled(true) }
                 vm.uiState.first { it.aiEnabled }
                 providerId = checkNotNull(repo.getActiveAiProvider()).id
                 vm.uiState.first { it.activeProvider?.id == providerId }
 
                 repeat(8) { round ->
-                    withContext(Dispatchers.Main) { vm.sendChatPrompt("帮我复盘本月收支", null) }
+                    withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("帮我复盘本月收支", null) }
                     if (round == 0) {
                         vm.uiState.first { it.pendingAiSendPreview != null }
-                        withContext(Dispatchers.Main) { vm.confirmAiSend() }
+                        withContext(Dispatchers.Main) { vm.chat.confirmAiSend() }
                     }
                     val socket = server.accept()
                     val streaming = CompletableDeferred<Unit>()
@@ -369,14 +370,14 @@ class ChatGenerationTest {
                     workerThreads.add(t)
 
                     streaming.await()
-                    assertTrue(vm.streamingReply.value.isNullOrEmpty())
+                    assertTrue(vm.sessions.streamingReply.value.isNullOrEmpty())
                     val sid = vm.uiState.first { it.activeSessionId != null }.activeSessionId!!
                     sessions.add(sid)
-                    withContext(Dispatchers.Main) { vm.stopChatGeneration() }
+                    withContext(Dispatchers.Main) { vm.sessions.stopChatGeneration() }
                     vm.uiState.first { !it.isAiThinking }
-                    vm.streamingReply.first { it == null }
+                    vm.sessions.streamingReply.first { it == null }
                     delay(60)
-                    assertNull("IO 线程不应在停止后复活流式气泡", vm.streamingReply.value)
+                    assertNull("IO 线程不应在停止后复活流式气泡", vm.sessions.streamingReply.value)
                     assertFalse(vm.uiState.value.isAiThinking)
                 }
 
@@ -384,7 +385,7 @@ class ChatGenerationTest {
                 assertTrue(repo.getMessagesForSession(sid).all { it.role == ChatRole.USER })
 
                 // 停止竞态后输入与新发送依然完全可用
-                withContext(Dispatchers.Main) { vm.sendChatPrompt("帮我复盘本月支出", null) }
+                withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("帮我复盘本月支出", null) }
                 server.accept().use { socket ->
                     readHttpRequestBody(socket)
                     socket.sendFirstStreamDelta("恢复正常")
@@ -392,7 +393,7 @@ class ChatGenerationTest {
                     socket.getOutputStream().flush()
                 }
                 vm.uiState.first { !it.isAiThinking }
-                assertNull(vm.streamingReply.value)
+                assertNull(vm.sessions.streamingReply.value)
                 assertEquals("恢复正常", repo.getMessagesForSession(sid).last { it.role == ChatRole.ASSISTANT }.content)
             }
         } finally {
@@ -432,19 +433,19 @@ class ChatGenerationTest {
             withTimeout(30_000) {
                 vm.uiState.first { !it.isLoading }
                 val saved = CompletableDeferred<Boolean>()
-                withContext(Dispatchers.Main) { vm.saveAiProvider(provider) { saved.complete(it) } }
+                withContext(Dispatchers.Main) { vm.providers.saveAiProvider(provider) { saved.complete(it) } }
                 assertTrue(saved.await())
-                withContext(Dispatchers.Main) { vm.setAiEnabled(true) }
+                withContext(Dispatchers.Main) { vm.sessions.setAiEnabled(true) }
                 vm.uiState.first { it.aiEnabled }
                 providerId = checkNotNull(repo.getActiveAiProvider()).id
                 vm.uiState.first { it.activeProvider?.id == providerId }
 
                 var needNotice = true
                 suspend fun startStreamingAndTrigger(action: suspend (Long) -> Unit) {
-                    withContext(Dispatchers.Main) { vm.sendChatPrompt("帮我复盘本月消费", null) }
+                    withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("帮我复盘本月消费", null) }
                     if (needNotice) {
                         vm.uiState.first { it.pendingAiSendPreview != null }
-                        withContext(Dispatchers.Main) { vm.confirmAiSend() }
+                        withContext(Dispatchers.Main) { vm.chat.confirmAiSend() }
                         needNotice = false
                     }
                     server.accept().use { socket ->
@@ -452,20 +453,20 @@ class ChatGenerationTest {
                         val sid = vm.uiState.first { it.isAiThinking && it.activeSessionId != null }.activeSessionId!!
                         sessions.add(sid)
                         socket.sendFirstStreamDelta("进行中", partial = true)
-                        assertTrue("工具参数不能流入聊天气泡", vm.streamingReply.value.isNullOrEmpty())
+                        assertTrue("工具参数不能流入聊天气泡", vm.sessions.streamingReply.value.isNullOrEmpty())
                         action(sid)
                         socket.assertDisconnected()
                     }
                     vm.uiState.first { !it.isAiThinking }
-                    vm.streamingReply.first { it == null }
+                    vm.sessions.streamingReply.first { it == null }
                 }
 
                 // 1) 切换到另一个既有会话：后台继续完成落库到原会话，不污染目标会话
                 var firstSid = 0L
-                withContext(Dispatchers.Main) { vm.sendChatPrompt("帮我复盘本月消费", null) }
+                withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("帮我复盘本月消费", null) }
                 if (needNotice) {
                     vm.uiState.first { it.pendingAiSendPreview != null }
-                    withContext(Dispatchers.Main) { vm.confirmAiSend() }
+                    withContext(Dispatchers.Main) { vm.chat.confirmAiSend() }
                     needNotice = false
                 }
                 server.accept().use { socket ->
@@ -474,8 +475,8 @@ class ChatGenerationTest {
                     firstSid = sid
                     sessions.add(sid)
                     socket.sendFirstStreamDelta("进行中", partial = true)
-                    assertTrue("工具参数不能流入聊天气泡", vm.streamingReply.value.isNullOrEmpty())
-                    withContext(Dispatchers.Main) { vm.selectChatSession(otherSid) }
+                    assertTrue("工具参数不能流入聊天气泡", vm.sessions.streamingReply.value.isNullOrEmpty())
+                    withContext(Dispatchers.Main) { vm.sessions.selectChatSession(otherSid) }
                     vm.uiState.first { it.activeSessionId == otherSid }
                     socket.getOutputStream().write("data: {\"choices\":[{\"delta\":{\"content\":\"完成\\\"}\"}}]}\n\ndata: [DONE]\n\n".toByteArray())
                     socket.getOutputStream().flush()
@@ -490,28 +491,28 @@ class ChatGenerationTest {
 
                 // 2) 切回本地离线
                 startStreamingAndTrigger {
-                    withContext(Dispatchers.Main) { vm.clearActiveAiProvider() }
+                    withContext(Dispatchers.Main) { vm.providers.clearActiveAiProvider() }
                 }
                 vm.uiState.first { !it.aiEnabled && it.onlineProvider == null }
                 assertEquals(providerId, repo.getActiveAiProvider()?.id)
                 assertTrue(repo.getMessagesForSession(otherSid).all { it.role == ChatRole.USER })
 
                 // 重新启用服务商，开启分类外发后测试撤权
-                withContext(Dispatchers.Main) { vm.setAiEnabled(true) }
+                withContext(Dispatchers.Main) { vm.sessions.setAiEnabled(true) }
                 vm.uiState.first { it.aiEnabled }
                 vm.uiState.first { it.activeProvider?.id == providerId }
-                withContext(Dispatchers.Main) { vm.setAiSendScope(AiSendScope.CATEGORIES, true) }
+                withContext(Dispatchers.Main) { vm.sessions.setAiSendScope(AiSendScope.CATEGORIES, true) }
                 vm.uiState.first { it.aiSendScopes.sendCategories }
 
                 // 3) 关闭外发开关撤权
                 startStreamingAndTrigger {
-                    withContext(Dispatchers.Main) { vm.setAiSendScope(AiSendScope.CATEGORIES, false) }
+                    withContext(Dispatchers.Main) { vm.sessions.setAiSendScope(AiSendScope.CATEGORIES, false) }
                 }
                 vm.uiState.first { !it.aiSendScopes.sendCategories }
 
                 // 4) 重置服务商首次告知
                 startStreamingAndTrigger {
-                    withContext(Dispatchers.Main) { vm.resetAiTextGrants() }
+                    withContext(Dispatchers.Main) { vm.sessions.resetAiTextGrants() }
                 }
                 needNotice = true
 
@@ -519,14 +520,14 @@ class ChatGenerationTest {
                 lockStore.savePin("123456")
                 lockStore.setLockEnabledMirror(true)
                 startStreamingAndTrigger {
-                    withContext(Dispatchers.Main) { vm.lockIfEnabled() }
+                    withContext(Dispatchers.Main) { vm.privacy.lockIfEnabled() }
                 }
-                vm.isAppLocked.first { it }
+                vm.privacy.isAppLocked.first { it }
                 assertTrue(repo.getMessagesForSession(otherSid).all { it.role == ChatRole.USER })
             }
         } finally {
             lockStore.clearPin()
-            withContext(Dispatchers.Main) { vm.setAiSendScope(AiSendScope.CATEGORIES, true) }
+            withContext(Dispatchers.Main) { vm.sessions.setAiSendScope(AiSendScope.CATEGORIES, true) }
             server.close()
             vm.viewModelScope.cancel()
             sessions.forEach { repo.deleteChatSession(it) }
@@ -553,28 +554,28 @@ class ChatGenerationTest {
             withTimeout(20_000) {
                 vm.uiState.first { !it.isLoading }
                 val saved = CompletableDeferred<Boolean>()
-                withContext(Dispatchers.Main) { vm.saveAiProvider(provider) { saved.complete(it) } }
+                withContext(Dispatchers.Main) { vm.providers.saveAiProvider(provider) { saved.complete(it) } }
                 assertTrue(saved.await())
-                withContext(Dispatchers.Main) { vm.setAiEnabled(true) }
+                withContext(Dispatchers.Main) { vm.sessions.setAiEnabled(true) }
                 vm.uiState.first { it.aiEnabled }
                 providerId = checkNotNull(repo.getActiveAiProvider()).id
                 vm.uiState.first { it.activeProvider?.id == providerId }
 
-                withContext(Dispatchers.Main) { vm.sendChatPrompt("帮我复盘本月消费", null) }
+                withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("帮我复盘本月消费", null) }
                 vm.uiState.first { it.pendingAiSendPreview != null }
-                withContext(Dispatchers.Main) { vm.confirmAiSend() }
+                withContext(Dispatchers.Main) { vm.chat.confirmAiSend() }
                 server.accept().use { socket ->
                     assertTrue(readHttpRequestBody(socket).contains("QUERY_LEDGER"))
                     activeSid = vm.uiState.first { it.isAiThinking && it.activeSessionId != null }.activeSessionId!!
                     socket.sendFirstStreamDelta("半截不应保存", partial = true)
-                    assertTrue("工具参数不能流入聊天气泡", vm.streamingReply.value.isNullOrEmpty())
+                    assertTrue("工具参数不能流入聊天气泡", vm.sessions.streamingReply.value.isNullOrEmpty())
                     // 半途断开，不能自动切换到本地，也不能展示未完成的回复。
                 }
                 vm.uiState.first { !it.isAiThinking }
-                assertNull(vm.streamingReply.value)
+                assertNull(vm.sessions.streamingReply.value)
                 val report = repo.getMessagesForSession(activeSid).single { it.role == ChatRole.ASSISTANT }
                 assertEquals(ChatPayloadType.TEXT, report.payloadType)
-                assertTrue(AiDraftPayloadCodec.decodeTextMeta(report.payloadJson)?.retrySuggested == true)
+                assertTrue(AiMessageCodec.decodeTextMeta(report.payloadJson)?.retrySuggested == true)
                 assertTrue(report.content, "未自动切换" in report.content)
                 assertFalse(report.content, report.content.contains("半截不应保存"))
                 assertNull(AiUsageParser.extractMessageUsage(report))
@@ -635,7 +636,7 @@ class ChatGenerationTest {
                     )
                 )
 
-                withContext(Dispatchers.Main) { vm.sendChatPrompt("把今天1.23元那笔测试咖啡删账样本删掉", null) }
+                withContext(Dispatchers.Main) { vm.chat.sendChatPrompt("把今天1.23元那笔测试咖啡删账样本删掉", null) }
                 val sid = vm.uiState.first { it.activeSessionId != null }.activeSessionId!!
                 sessionId = sid
                 while (repo.getMessagesForSession(sid).none { it.role == ChatRole.ASSISTANT }) {
@@ -643,14 +644,14 @@ class ChatGenerationTest {
                 }
                 vm.uiState.first { !it.isAiThinking }
                 val reply = repo.getMessagesForSession(sid).last { it.role == ChatRole.ASSISTANT }
-                val receipt = AiDraftPayloadCodec.decodeTextMeta(reply.payloadJson)?.harnessReceipt
+                val receipt = AiMessageCodec.decodeTextMeta(reply.payloadJson)?.harnessReceipt
                 assertEquals("SUCCEEDED", receipt?.status)
                 assertTrue("回复应提示移入回收站", reply.content.contains("回收站"))
                 assertTrue("目标账单应已移入回收站", db.transactionDao().getById(coffeeId)?.deletedAtMillis != null)
                 assertNull("无关账单绝不能被误删", db.transactionDao().getById(keepId)?.deletedAtMillis)
 
                 val undoToken = checkNotNull(receipt?.undoToken)
-                withContext(Dispatchers.Main) { vm.undoHarnessOperation(reply, undoToken, skipConflicts = false) }
+                withContext(Dispatchers.Main) { vm.sessions.undoHarnessOperation(reply, undoToken, skipConflicts = false) }
                 withTimeout(5_000) {
                     while (db.transactionDao().getById(coffeeId)?.deletedAtMillis != null) {
                         delay(20)

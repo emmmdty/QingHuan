@@ -1,9 +1,10 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiDraftPayload
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.ai.AiMessageCodec
+import com.tuanji.bookkeeping.domain.AiDraftPayload
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiTextMessagePayload
-import com.tuanji.bookkeeping.ai.AiUsageMetrics
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
 import com.tuanji.bookkeeping.ai.AiUsageParser
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.model.ChatPayloadType
@@ -181,7 +182,7 @@ class AiUsageParserAndSummaryTest {
                 role = ChatRole.ASSISTANT,
                 content = "纯文本回复",
                 payloadType = ChatPayloadType.TEXT,
-                payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = u2))
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = u2))
             ),
             AiChatMessageEntity(
                 id = 4,
@@ -189,7 +190,7 @@ class AiUsageParserAndSummaryTest {
                 role = ChatRole.ASSISTANT,
                 content = "未返回用量回复",
                 payloadType = ChatPayloadType.TEXT,
-                payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = u3))
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = u3))
             )
         )
         val summary = AiUsageParser.summarizeSessionUsage(messages)
@@ -226,7 +227,7 @@ class AiUsageParserAndSummaryTest {
         assertEquals(Int.MAX_VALUE, usage.safeTotalTokens)
         assertEquals(50, AiUsageMetrics(promptTokens = 100000000, cachedTokens = 50000000).cacheHitPercent)
         val message = AiChatMessageEntity(sessionId = 1, role = ChatRole.ASSISTANT, content = "ok",
-            payloadType = ChatPayloadType.TEXT, payloadJson = AiDraftPayloadCodec.encodeTextMeta(AiTextMessagePayload(usage = usage)))
+            payloadType = ChatPayloadType.TEXT, payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = usage)))
         assertEquals(Int.MAX_VALUE, AiUsageParser.summarizeSessionUsage(listOf(message, message)).totalTokens)
     }
 

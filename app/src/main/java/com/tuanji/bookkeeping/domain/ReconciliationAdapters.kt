@@ -1,6 +1,5 @@
 package com.tuanji.bookkeeping.domain
 
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
 import com.tuanji.bookkeeping.core.model.DraftSource
 import com.tuanji.bookkeeping.data.local.entity.TransactionEntity
 import com.tuanji.bookkeeping.data.model.RootType

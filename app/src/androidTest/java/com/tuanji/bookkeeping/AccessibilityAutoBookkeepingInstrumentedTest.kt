@@ -26,7 +26,7 @@ import com.tuanji.bookkeeping.widget.SystemTouchpointTheme
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.tuanji.bookkeeping.ai.AccessibilityAiClassification
+import com.tuanji.bookkeeping.domain.AccessibilityAiClassification
 import com.tuanji.bookkeeping.core.model.DraftSource
 import com.tuanji.bookkeeping.core.model.PendingCategoryIds
 import com.tuanji.bookkeeping.domain.DraftCatalog
@@ -41,7 +41,7 @@ import com.tuanji.bookkeeping.engine.memory.AliasEntry
 import com.tuanji.bookkeeping.engine.memory.MemoryField
 import com.tuanji.bookkeeping.engine.memory.MemorySettings
 import com.tuanji.bookkeeping.engine.memory.EvidenceOrigin
-import com.tuanji.bookkeeping.ai.AiTransactionDraft
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.engine.memory.LearningOptions
 import com.tuanji.bookkeeping.data.local.PendingCategories
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase

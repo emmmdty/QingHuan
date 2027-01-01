@@ -1,7 +1,7 @@
 package com.tuanji.bookkeeping.ui
 
 import com.tuanji.bookkeeping.ai.AiSendPreview
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.ModelFetchResult
 import com.tuanji.bookkeeping.engine.memory.AliasEntry
 import com.tuanji.bookkeeping.engine.memory.EvidenceRecord

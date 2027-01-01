@@ -21,7 +21,7 @@
             android:id="@+id/accessibility_receipt_icon"
             android:layout_width="40dp"
             android:layout_height="40dp"
-            android:background="@drawable/bg_receipt_avatar"
+            android:background="@drawable/widget_avatar_bg"
             android:contentDescription="@string/app_name"
             android:scaleType="centerCrop" />
 

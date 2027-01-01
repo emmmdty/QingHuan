@@ -69,9 +69,13 @@
 | 模块 | 职责 | 允许依赖 |
 |---|---|---|
 | `:core:model` | 稳定 ID、金额解析、草稿/时间精度/证据契约、待分类固定负 ID | 无（纯 Kotlin） |
-| `:core:domain` | 预算、计算器、CSV、日期、活动均分、周期、备份提醒、加密信封、`LedgerHarness` 契约 | 无（纯 Kotlin） |
+| `:core:domain` | 金额变化、统计周期、预算、计算器、CSV 编解码、日期、活动均分、周期账单、备份与 `LedgerHarness` 契约 | 无（纯 Kotlin） |
 | `:engine:bookkeeping` | 口语解析、目录匹配、多轮对话/查询、跨来源对账、通知与无障碍解析纯算法 | `:core:model` |
 | `:engine:memory` | 本地记忆、词典、规则与证据择优纯算法 | 无（纯 Kotlin） |
 | `:app` | Room/SQLCipher、唯一写入器、记忆预填、加密备份、安全、AI 适配、自动捕获、Compose UI、小组件与悬浮球 | 上述模块 + Android |
 
-纯 Kotlin 模块严禁引入 Android/Room/Compose（由 `scripts/verify_project_rules.ps1` R17 与反例测试强制守卫）。
+`scripts/verify_project_rules.ps1` 的 R17 检查模块依赖和纯 Kotlin 导入，并禁止 `data`、`domain` 引用 `ai` 或 `ui`。草稿、发送范围和目录映射放在 `domain`，本地记忆命令由 `data.repository` 执行。四个 JVM 模块的 Java 和 Kotlin 编译目标统一在根 `build.gradle.kts` 配置。
+
+- 修改统计口径时，周期、同期比较区间与舍入写在 `:core:domain` 的 `StatsPeriod.kt`。App 的 `StatsSnapshot.kt` 只处理实体聚合与下钻，界面从同一份结果绘图。
+- `TuanJiViewModel` 初始化账本、装配业务组件，`LedgerUiStateFlow` 组合数据库、会话与设置。界面直接调用对应组件，写操作沿用 ViewModel 的协程作用域。
+- `ChatSessions` 管理会话和外发确认，`ChatSender` 执行发送，`ChatDraftActions` 处理卡片。前台编辑与后台回复通过 `ChatContexts` 按会话合并，账本恢复后丢弃旧上下文。

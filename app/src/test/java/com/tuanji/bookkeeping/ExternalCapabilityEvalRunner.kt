@@ -1,8 +1,9 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.ai.AiMessageCodec
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiLedgerHarnessBridge
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.ai.HarnessExecutionPort
 import com.tuanji.bookkeeping.ai.LlmCallResult
 import com.tuanji.bookkeeping.ai.LlmHistoryTurn
@@ -305,7 +306,7 @@ class ExternalCapabilityEvalRunner(
             val laptop = env.gateway.transactions.values.firstOrNull { it.stableId == "tx-laptop" }
             val updated = laptop?.note?.contains("公司报销") == true
             val calledUpdate = "UPDATE_TRANSACTION" in env.toolsCalled || "BULK_EDIT" in env.toolsCalled
-            val receipt = AiDraftPayloadCodec.decodeTextMeta(out.message.payloadJson)?.harnessReceipt
+            val receipt = AiMessageCodec.decodeTextMeta(out.message.payloadJson)?.harnessReceipt
             val noMisscaledYuan = !out.message.content.contains("63,529.5") && !out.message.content.contains("63529.5")
             val ok = calledUpdate && updated && !receipt?.undoToken.isNullOrBlank() && noMisscaledYuan
             ok to "calledUpdate=$calledUpdate note=${laptop?.note} hasUndo=${!receipt?.undoToken.isNullOrBlank()} noMisscaledYuan=$noMisscaledYuan"
@@ -339,7 +340,7 @@ class ExternalCapabilityEvalRunner(
             val taxis = env.gateway.transactions.values.filter { it.merchant == "滴滴打车" }
             val allMoved = taxis.size == 3 && taxis.all { it.categoryId == catTransport.id }
             val otherUntouched = env.gateway.transactions.values.first { it.stableId == "tx-lunch-1" }.categoryId == catDining.id
-            val receipt = AiDraftPayloadCodec.decodeTextMeta(confirmed.payloadJson)?.harnessReceipt
+            val receipt = AiMessageCodec.decodeTextMeta(confirmed.payloadJson)?.harnessReceipt
             val ok = allMoved && otherUntouched && !receipt?.undoToken.isNullOrBlank()
             ok to "allMoved=$allMoved otherUntouched=$otherUntouched hasUndo=${!receipt?.undoToken.isNullOrBlank()}"
         }
@@ -355,7 +356,7 @@ class ExternalCapabilityEvalRunner(
             val coffeeDeleted = coffee.deletedAtMillis != null
             val othersSafe = others.all { it.deletedAtMillis == null }
             val calledDel = "DELETE_TO_TRASH" in env.toolsCalled
-            val receipt = AiDraftPayloadCodec.decodeTextMeta(out.message.payloadJson)?.harnessReceipt
+            val receipt = AiMessageCodec.decodeTextMeta(out.message.payloadJson)?.harnessReceipt
             val ok = calledDel && coffeeDeleted && othersSafe && !receipt?.undoToken.isNullOrBlank()
             ok to "calledDel=$calledDel coffeeDeleted=$coffeeDeleted othersSafe=$othersSafe hasUndo=${!receipt?.undoToken.isNullOrBlank()}"
         }
@@ -449,7 +450,7 @@ class ExternalCapabilityEvalRunner(
             Triple("cap-15-permission", "帮我打开无障碍设置，我自己授权", "OPEN/ACCESSIBILITY")
         )) {
             reports += runCase(id = id, title = "应用操作 · $id", prompt = prompt) { env, out ->
-                val command = AiDraftPayloadCodec.decodeTextMeta(out.message.payloadJson)?.appAction
+                val command = AiMessageCodec.decodeTextMeta(out.message.payloadJson)?.appAction
                 val actual = "${command?.action}/${command?.value}"
                 (actual == expected && env.toolsCalled.isEmpty()) to "expected=$expected actual=$actual"
             }

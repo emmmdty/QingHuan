@@ -11,7 +11,6 @@ import com.tuanji.bookkeeping.engine.bookkeeping.CatalogCategory
 import com.tuanji.bookkeeping.engine.bookkeeping.CatalogPlatform
 import com.tuanji.bookkeeping.engine.bookkeeping.CategoryMatcher
 import com.tuanji.bookkeeping.engine.bookkeeping.ChannelMatcher
-import java.nio.charset.Charset
 
 enum class BillImportSource(val label: String, val hint: String) {
     ALIPAY("支付宝账单", "支持支付宝导出的 CSV 账单文件（UTF-8 / GBK 自动识别）"),
@@ -60,18 +59,6 @@ data class BillImportParseResult(
  * 全程在设备本地完成，不上传任何账单数据。
  */
 object ExternalBillImporter {
-
-    fun decodeBytesSmart(bytes: ByteArray): String {
-        // UTF-8 BOM check
-        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
-            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
-        }
-        val utf8 = String(bytes, Charsets.UTF_8)
-        // Alipay CSV exports on Windows are often GB18030/GBK; check replacement char or garbled Chinese headers
-        val looksLikeUtf8Chinese = utf8.contains("交易时间") || utf8.contains("日期时间") || utf8.contains("金额") || !utf8.contains('\uFFFD')
-        if (looksLikeUtf8Chinese) return utf8
-        return runCatching { String(bytes, Charset.forName("GB18030")) }.getOrDefault(utf8)
-    }
 
     fun parseCsv(
         rawText: String,

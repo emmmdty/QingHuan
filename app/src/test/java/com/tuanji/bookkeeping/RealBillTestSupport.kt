@@ -1,6 +1,6 @@
 package com.tuanji.bookkeeping
 
-import com.tuanji.bookkeeping.ai.CatalogAdapters
+import com.tuanji.bookkeeping.domain.CatalogAdapters
 import com.tuanji.bookkeeping.ai.BillLookup
 import com.tuanji.bookkeeping.ai.LocalConversation
 import com.tuanji.bookkeeping.ai.answer

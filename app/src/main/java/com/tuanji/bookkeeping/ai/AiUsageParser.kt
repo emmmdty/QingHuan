@@ -1,5 +1,8 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiUsageMetrics
+import com.tuanji.bookkeeping.domain.plusTokens
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.model.ChatPayloadType
 import com.tuanji.bookkeeping.data.model.ChatRole
@@ -145,8 +148,8 @@ object AiUsageParser {
         if (message.role != ChatRole.ASSISTANT || message.payloadJson.isNullOrBlank()) return null
         return when (message.payloadType) {
             ChatPayloadType.DRAFT_TRANSACTIONS -> AiDraftPayloadCodec.decode(message.payloadJson)?.usage
-            ChatPayloadType.ANALYSIS_REPORT -> AiDraftPayloadCodec.decodeAnalysis(message.payloadJson)?.usage
-            ChatPayloadType.TEXT -> AiDraftPayloadCodec.decodeTextMeta(message.payloadJson)?.usage
+            ChatPayloadType.ANALYSIS_REPORT -> AiMessageCodec.decodeAnalysis(message.payloadJson)?.usage
+            ChatPayloadType.TEXT -> AiMessageCodec.decodeTextMeta(message.payloadJson)?.usage
         }
     }
 

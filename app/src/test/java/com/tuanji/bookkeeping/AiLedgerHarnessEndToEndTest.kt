@@ -1,7 +1,8 @@
 package com.tuanji.bookkeeping
 
+import com.tuanji.bookkeeping.ai.AiMessageCodec
 import com.tuanji.bookkeeping.ai.AiChatHistoryFilter
-import com.tuanji.bookkeeping.ai.AiDraftPayloadCodec
+import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.ai.AiLedgerHarnessBridge
 import com.tuanji.bookkeeping.ai.AiRequestPolicy
 import com.tuanji.bookkeeping.ai.AiTurnRouter
@@ -114,7 +115,7 @@ class AiLedgerHarnessEndToEndTest {
             }
         )
         assertEquals(0, networkCalls)
-        val receipt = AiDraftPayloadCodec.decodeTextMeta(outcome.message.payloadJson)?.harnessReceipt
+        val receipt = AiMessageCodec.decodeTextMeta(outcome.message.payloadJson)?.harnessReceipt
         assertEquals("UNAUTHORIZED", receipt?.status)
         assertEquals(catDining.id, gateway.transactions.values.single().categoryId)
     }
@@ -140,7 +141,7 @@ class AiLedgerHarnessEndToEndTest {
             onlineProvider = null,
             allowNetwork = false
         )
-        val ambiguousReceipt = AiDraftPayloadCodec.decodeTextMeta(ambiguous.message.payloadJson)?.harnessReceipt
+        val ambiguousReceipt = AiMessageCodec.decodeTextMeta(ambiguous.message.payloadJson)?.harnessReceipt
         assertEquals("AMBIGUOUS", ambiguousReceipt?.status)
         assertEquals(4, ambiguousReceipt?.affectedCount)
         assertEquals(setOf(tx1.stableId, tx2.stableId, tx3.stableId, tx4.stableId), ambiguousReceipt?.candidateRows?.map { it.stableId }?.toSet())
@@ -161,7 +162,7 @@ class AiLedgerHarnessEndToEndTest {
             allowNetwork = false
         )
         assertTrue(gateway.transactions.values.all { it.categoryId == catDining.id })
-        val appliedReceipt = AiDraftPayloadCodec.decodeTextMeta(AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, checkNotNull(applied.pendingConfirmation)).payloadJson)?.harnessReceipt
+        val appliedReceipt = AiMessageCodec.decodeTextMeta(AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, checkNotNull(applied.pendingConfirmation)).payloadJson)?.harnessReceipt
         assertEquals("SUCCEEDED", appliedReceipt?.status)
         assertEquals(4, appliedReceipt?.affectedCount)
         val undoToken = appliedReceipt?.undoToken
@@ -212,7 +213,7 @@ class AiLedgerHarnessEndToEndTest {
 
         assertTrue(gateway.transactions[first.id]!!.note != "虹桥机场接送")
         val confirmed = AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(portFor(gateway), checkNotNull(outcome.pendingConfirmation))
-        val receipt = AiDraftPayloadCodec.decodeTextMeta(confirmed.payloadJson)?.harnessReceipt
+        val receipt = AiMessageCodec.decodeTextMeta(confirmed.payloadJson)?.harnessReceipt
         assertEquals("SUCCEEDED", receipt?.status)
         assertEquals(2, receipt?.affectedCount)
         assertEquals("虹桥机场接送", gateway.transactions[first.id]!!.note)
@@ -247,7 +248,7 @@ class AiLedgerHarnessEndToEndTest {
             onlineProvider = null,
             allowNetwork = false
         )
-        assertEquals("AMBIGUOUS", AiDraftPayloadCodec.decodeTextMeta(ambiguous.message.payloadJson)?.harnessReceipt?.status)
+        assertEquals("AMBIGUOUS", AiMessageCodec.decodeTextMeta(ambiguous.message.payloadJson)?.harnessReceipt?.status)
         assertEquals("联想无线鼠标", gateway.transactions[mouse.id]!!.note)
         assertEquals("鼠标垫", gateway.transactions[pad.id]!!.note)
 
@@ -262,7 +263,7 @@ class AiLedgerHarnessEndToEndTest {
             onlineProvider = null,
             allowNetwork = false
         )
-        val updateReceipt = AiDraftPayloadCodec.decodeTextMeta(updated.message.payloadJson)?.harnessReceipt
+        val updateReceipt = AiMessageCodec.decodeTextMeta(updated.message.payloadJson)?.harnessReceipt
         assertEquals("SUCCEEDED", updateReceipt?.status)
         assertEquals(1, updateReceipt?.affectedCount)
         assertEquals("无线办公鼠标", gateway.transactions[mouse.id]!!.note)
@@ -282,7 +283,7 @@ class AiLedgerHarnessEndToEndTest {
             onlineProvider = null,
             allowNetwork = false
         )
-        val clearReceipt = AiDraftPayloadCodec.decodeTextMeta(cleared.message.payloadJson)?.harnessReceipt
+        val clearReceipt = AiMessageCodec.decodeTextMeta(cleared.message.payloadJson)?.harnessReceipt
         assertEquals("SUCCEEDED", clearReceipt?.status)
         assertEquals("", gateway.transactions[mouse.id]!!.note)
     }
@@ -304,7 +305,7 @@ class AiLedgerHarnessEndToEndTest {
             categories = categories,
             accounts = listOf(masterDebit),
             ledgers = listOf(defaultLedger),
-            sendScopes = com.tuanji.bookkeeping.ai.AiSendScopes(sendAccounts = true, sendPeople = false)
+            sendScopes = com.tuanji.bookkeeping.domain.AiSendScopes(sendAccounts = true, sendPeople = false)
         )
         assertFalse(prompt.contains("招商银行万事达信用卡"))
         assertTrue(prompt.contains("MANAGE_CATALOG"))
@@ -315,7 +316,7 @@ class AiLedgerHarnessEndToEndTest {
             zoneId = zone.id,
             categories = categories,
             accounts = listOf(masterDebit),
-            sendScopes = com.tuanji.bookkeeping.ai.AiSendScopes.minimal()
+            sendScopes = com.tuanji.bookkeeping.domain.AiSendScopes.minimal()
         )
         assertFalse(minimalPrompt.contains("招商银行万事达信用卡"))
 
@@ -426,9 +427,83 @@ class AiLedgerHarnessEndToEndTest {
         )
         assertNotNull(onlineAnswer)
         assertTrue(onlineAnswer!!.message.content.contains("联想小新笔记本电脑"))
-        val onlineReceipt = AiDraftPayloadCodec.decodeTextMeta(onlineAnswer.message.payloadJson)?.harnessReceipt
+        val onlineReceipt = AiMessageCodec.decodeTextMeta(onlineAnswer.message.payloadJson)?.harnessReceipt
         assertEquals(2, onlineReceipt?.candidateRows?.size)
         assertTrue(onlineReceipt?.candidateRows?.any { it.note == "联想小新笔记本电脑" } == true)
+    }
+
+    @Test
+    fun createTransactionDecodesOffsetTargetAndKind() {
+        val args = Json.parseToJsonElement(
+            """{"rootKind":"EXPENSE","amountCents":5453,"occurredDate":"2026-12-31","offsetTargetStableId":"orig-1","offsetKind":"REIMBURSEMENT"}"""
+        ).jsonObject
+        val decoded = AiLedgerHarnessBridge.decodeToolCommand(
+            tool = "CREATE_TRANSACTION",
+            operationId = "op-offset-decode",
+            args = args,
+            zoneId = zone.id
+        ) as com.tuanji.bookkeeping.domain.CreateTransactionCommand
+        assertEquals("orig-1", decoded.payload.offsetTargetStableId)
+        assertEquals("REIMBURSEMENT", decoded.payload.offsetKind)
+        assertEquals(5453L, decoded.payload.amountCents)
+        // 冲减必须使用支出类型；非法组合在构造命令时即被拒绝
+        val invalid = Json.parseToJsonElement(
+            """{"rootKind":"INCOME","amountCents":100,"occurredDate":"2026-12-31","offsetTargetStableId":"orig-1"}"""
+        ).jsonObject
+        assertNull(
+            AiLedgerHarnessBridge.decodeToolCommand(
+                tool = "CREATE_TRANSACTION",
+                operationId = "op-offset-invalid",
+                args = invalid,
+                zoneId = zone.id
+            )
+        )
+    }
+
+    @Test
+    fun readOnlyQueryWithoutToolCallIsFlaggedSoLocalQueryCanFallback() = runBlocking {
+        val gateway = newGateway(LedgerAuthorizationGrant("grant-readonly-fallback", nowMillis))
+        gateway.seedTransaction("autodl-1", 10_000, catDining.id, "中科视拓", dateMillis(LocalDate.of(2026, 4, 1)), note = "AutoDL服务器租赁")
+        val provider = AiProviderEntity(
+            id = 99L, name = "test", category = AiProviderCategory.CUSTOM,
+            protocol = AiProtocol.OPENAI_COMPATIBLE, baseUrl = "http://127.0.0.1:1/v1",
+            apiKey = "test", modelId = "test", isActive = true
+        )
+        val out = AiLedgerHarnessBridge.handleOnlineQueryWithPortOrNull(
+            userText = "找一下 AutoDL 的历史订单",
+            port = portFor(gateway),
+            categories = categories,
+            nowMillis = nowMillis,
+            zoneId = zone.id,
+            chatSessionId = 4L,
+            onlineProvider = provider,
+            allowNetwork = true,
+            llmCaller = { _, _, _, _ ->
+                com.tuanji.bookkeeping.ai.LlmCallResult(success = true, text = """{"type":"final","reply":"请到账本中查看本月支出"}""")
+            }
+        )
+        assertNotNull(out)
+        assertTrue(out!!.answeredWithoutTools)
+        assertEquals("请到账本中查看本月支出", out.message.content)
+    }
+
+    @Test
+    fun managementRequestsCannotBeTurnedIntoExpenses() = runBlocking {
+        val gateway = newGateway(LedgerAuthorizationGrant("scope", nowMillis))
+        val provider = AiProviderEntity(id = 10, name = "test", category = AiProviderCategory.CUSTOM,
+            protocol = AiProtocol.OPENAI_COMPATIBLE, baseUrl = "http://127.0.0.1:1/v1",
+            apiKey = "test", modelId = "test", isActive = true)
+        for (prompt in listOf("加个订阅叫云盘，每月12.99元", "耳机88元，加到物品里", "存个名叫早餐的模板，6.5元")) {
+            val outcome = AiLedgerHarnessBridge.handleWithPort(
+                prompt, portFor(gateway), categories, nowMillis, zone.id, 42, provider, true,
+                llmCaller = { _, _, _, _ -> com.tuanji.bookkeeping.ai.LlmCallResult(
+                    success = true,
+                    text = """{"type":"tool_call","tool":"CREATE_TRANSACTION","args":{"rootKind":"EXPENSE","amountCents":1299,"occurredDate":"2026-12-31"}}"""
+                ) }
+            )
+            assertTrue(outcome.message.content, outcome.message.content.contains("未执行更改"))
+            assertTrue(gateway.transactions.isEmpty())
+        }
     }
 
     @Test
@@ -443,7 +518,7 @@ class AiLedgerHarnessEndToEndTest {
         val out = AiLedgerHarnessBridge.handleOnlineQueryWithPortOrNull(
             userText = "上个月花了多少", port = portFor(gateway), categories = categories,
             nowMillis = nowMillis, zoneId = zone.id, chatSessionId = 4, onlineProvider = provider,
-            allowNetwork = true, sendScopes = com.tuanji.bookkeeping.ai.AiSendScopes.minimal(),
+            allowNetwork = true, sendScopes = com.tuanji.bookkeeping.domain.AiSendScopes.minimal(),
             llmCaller = { _, _, input, _ ->
                 val text = when (++step) {
                     1 -> """{"type":"tool_call","tool":"QUERY_LEDGER","args":{"startDate":"2025-03-01","endDate":"2025-03-31","mode":"SNAPSHOT_SUMMARY"}}"""
@@ -475,7 +550,7 @@ class AiLedgerHarnessEndToEndTest {
         val out = AiLedgerHarnessBridge.handleWithPort(
             userText = "把这两笔改为交通", port = portFor(gateway), categories = categories,
             nowMillis = nowMillis, zoneId = zone.id, chatSessionId = 3, onlineProvider = provider,
-            allowNetwork = true, sendScopes = com.tuanji.bookkeeping.ai.AiSendScopes(sendMerchants = false),
+            allowNetwork = true, sendScopes = com.tuanji.bookkeeping.domain.AiSendScopes(sendMerchants = false),
             llmCaller = { _, _, input, _ ->
                 val text = when (++step) {
                     1 -> """{"type":"tool_call","tool":"QUERY_LEDGER","args":{"startDate":"2025-03-01","endDate":"2025-03-31","mode":"CANDIDATE_ROWS"}}"""
@@ -512,7 +587,7 @@ class AiLedgerHarnessEndToEndTest {
             onlineProvider = null,
             allowNetwork = false
         )
-        val receipt = AiDraftPayloadCodec.decodeTextMeta(AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, checkNotNull(applied.pendingConfirmation)).payloadJson)?.harnessReceipt
+        val receipt = AiMessageCodec.decodeTextMeta(AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, checkNotNull(applied.pendingConfirmation)).payloadJson)?.harnessReceipt
         assertEquals("SUCCEEDED", receipt?.status)
         assertEquals(12, receipt?.affectedCount)
         assertEquals(1, gateway.snapshots.size)
@@ -555,7 +630,7 @@ class AiLedgerHarnessEndToEndTest {
 
         // 用户在原生弹窗确认后执行
         val confirmedMsg = AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, pending)
-        val receipt = AiDraftPayloadCodec.decodeTextMeta(confirmedMsg.payloadJson)?.harnessReceipt
+        val receipt = AiMessageCodec.decodeTextMeta(confirmedMsg.payloadJson)?.harnessReceipt
         assertEquals("SUCCEEDED", receipt?.status)
         assertEquals(1, gateway.transactions.size)
         assertEquals("keep-1", gateway.transactions.values.single().stableId)
@@ -706,11 +781,11 @@ class AiLedgerHarnessEndToEndTest {
             assertTrue("API Key 绝不能出现在任何请求正文中", capturedBodies.none { it.contains(secretKey) })
             assertTrue("候选行应保留商户与备注以供语义判断", capturedBodies[1].contains("虹桥打车"))
 
-            val batchPreview = AiDraftPayloadCodec.decodeTextMeta(outcome.message.payloadJson)
+            val batchPreview = AiMessageCodec.decodeTextMeta(outcome.message.payloadJson)
             assertEquals("REQUIRES_CONFIRMATION", batchPreview?.harnessReceipt?.status)
             assertEquals(catDining.id, gateway.transactions[tx1.id]!!.categoryId)
             val confirmed = AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, checkNotNull(outcome.pendingConfirmation))
-            val meta = AiDraftPayloadCodec.decodeTextMeta(confirmed.payloadJson)
+            val meta = AiMessageCodec.decodeTextMeta(confirmed.payloadJson)
             assertEquals("SUCCEEDED", meta?.harnessReceipt?.status)
             assertEquals(2, meta?.harnessReceipt?.affectedCount)
             assertNotNull(meta?.harnessReceipt?.undoToken)
@@ -850,6 +925,22 @@ class AiLedgerHarnessEndToEndTest {
             "套用模板 工作日午饭",
             "查看AA活动",
             "发起AA活动 周末火锅 300元",
+            "加个订阅叫青松云盘，一个月十二块九毛九",
+            "我买的青松耳机算耐用品，八十八块钱，帮我加到物品里",
+            "耳机用的次数加一",
+            "每月五号交宽带费六十六块，建个周期账单",
+            "青松宽带费这期先跳过去，后面的还得留着",
+            "取消以后每个月的青松宽带费这条规则",
+            "把青松外勤账本挪到历史里，流水留着",
+            "帮我把刚才蓝铃试饮那笔改成十二块八",
+            "把备注青松校正的那笔移到回收站",
+            "帮我存个叫青松早餐的常用模板，早餐六块五",
+            "用青松早餐模板记一笔",
+            "建个AA活动叫青松露营",
+            "帮我查一查不同渠道导进来的流水有没有对不上的",
+            "给我开个叫青松差旅的新账本",
+            "加个消费平台，名称青松商城",
+            "帮我看下我账本里有多少个支付账户，别列出账号和名字。",
             "跨源对账"
         )
         for (prompt in shouldMatch) {
@@ -860,6 +951,8 @@ class AiLedgerHarnessEndToEndTest {
         val mustNotMatch = listOf(
             "午饭28",
             "ChatGPT Plus 145元/月",
+            "会员续费了十五块，记一笔",
+            "昨天我买了个耳机88元",
             "花了50买咖啡",
             "本月花了多少",
             "查餐饮",
@@ -919,7 +1012,7 @@ class AiLedgerHarnessEndToEndTest {
                 zone.id, 9L, provider, true, llmCaller = { _, _, _, _ ->
                     com.tuanji.bookkeeping.ai.LlmCallResult(true, response)
                 })
-            assertTrue(AiDraftPayloadCodec.decodeTextMeta(result.message.payloadJson)?.retrySuggested == true)
+            assertTrue(AiMessageCodec.decodeTextMeta(result.message.payloadJson)?.retrySuggested == true)
             assertNull(result.pendingConfirmation)
         }
     }
@@ -1183,7 +1276,7 @@ class AiLedgerHarnessEndToEndTest {
 
             // 原生确认后执行删除
             val confirmedMsg = AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, pending!!)
-            val receipt = AiDraftPayloadCodec.decodeTextMeta(confirmedMsg.payloadJson)?.harnessReceipt
+            val receipt = AiMessageCodec.decodeTextMeta(confirmedMsg.payloadJson)?.harnessReceipt
             assertEquals("SUCCEEDED", receipt?.status)
             assertTrue(capabilityPort.items.isEmpty())
         } finally {
@@ -1276,7 +1369,7 @@ class AiLedgerHarnessEndToEndTest {
             onlineProvider = null,
             allowNetwork = false
         )
-        val ambReceipt = AiDraftPayloadCodec.decodeTextMeta(ambiguous.message.payloadJson)?.harnessReceipt
+        val ambReceipt = AiMessageCodec.decodeTextMeta(ambiguous.message.payloadJson)?.harnessReceipt
         assertEquals("AMBIGUOUS", ambReceipt?.status)
         assertNull(gateway.transactions[taxi1.id]?.deletedAtMillis)
         assertNull(gateway.transactions[taxi2.id]?.deletedAtMillis)
@@ -1292,7 +1385,7 @@ class AiLedgerHarnessEndToEndTest {
             onlineProvider = null,
             allowNetwork = false
         )
-        val delReceipt = AiDraftPayloadCodec.decodeTextMeta(deleted.message.payloadJson)?.harnessReceipt
+        val delReceipt = AiMessageCodec.decodeTextMeta(deleted.message.payloadJson)?.harnessReceipt
         assertEquals("SUCCEEDED", delReceipt?.status)
         assertNotNull("删除后必须返回撤销令牌", delReceipt?.undoToken)
         assertNotNull("测试咖啡应进入回收站", gateway.transactions[coffee.id]?.deletedAtMillis)
@@ -1321,7 +1414,7 @@ class AiLedgerHarnessEndToEndTest {
             allowNetwork = false
         )
         assertNull(gateway.transactions[taxi1.id]?.deletedAtMillis)
-        val bulkReceipt = AiDraftPayloadCodec.decodeTextMeta(AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, checkNotNull(bulkDeleted.pendingConfirmation)).payloadJson)?.harnessReceipt
+        val bulkReceipt = AiMessageCodec.decodeTextMeta(AiLedgerHarnessBridge.executeConfirmedDestructiveWithPort(port, checkNotNull(bulkDeleted.pendingConfirmation)).payloadJson)?.harnessReceipt
         assertEquals("SUCCEEDED", bulkReceipt?.status)
         assertNotNull(gateway.transactions[taxi1.id]?.deletedAtMillis)
         assertNotNull(gateway.transactions[taxi2.id]?.deletedAtMillis)

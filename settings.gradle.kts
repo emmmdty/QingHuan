@@ -19,7 +19,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TuanJi"
+rootProject.name = "qinghuan-ledger"
 include(":app")
 include(":core:model")
 include(":core:domain")

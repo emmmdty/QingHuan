@@ -28,11 +28,11 @@ themes:
   - "青碧琉璃 (QINGBI_GLASS, 流体琉璃：青碧流光/白玉磨砂/琉璃云纹玉璧/圆帽光环图)"
 
 handoff:
-  topic: "清欢账本 v2.4.0。以智记为默认首页，同一任务多轮对话，按需调用本机工具。发布渠道为 GitHub（emmmdty/QingHuan）。"
-  verified: "历史本地回执曾记录规则门禁、反例、v7 原型、全模块 JVM 单测、:app:lintDebug、模拟器 136/136 仪器测试、OpenCode Go 双模型与 Android 17 真机覆盖升级通过；但 v2.4.0 发布后公开 CI 在 :engine:bookkeeping:test 有 2 项失败，不能把该版本标为全部门禁通过。"
+  topic: "清欢账本 v2.4.0 后续候选。统计周期和 CSV 编解码归 core:domain。TuanJiViewModel 已拆分业务组件，LedgerUiStateFlow 组装状态，R17 检查 data、domain 的引用方向。"
+  verified: "2027-01-01 分阶段验证，版本间不能合并计算通过率。原型 192 项布局检查通过。清理后 lintDebug 无新增问题，基线保留 12 项。正式版只读查账与隔离副本的多轮实测见 docs/ai-capability-audit.md。OpenCode Go 两个模型在修复前各通过 38 项基础与 15 项工具评测。"
   fixture_boundary: "历史标签 v2.4.0 源码仍含旧测试夹具，禁止外发历史样本。合成清单与发送前校验仅适用于当前候选快照。"
-  pending: "候选已在本机通过 BookkeepingDomainGuardTest，待独立复验与公开 CI 复核。另获外发授权并配置 DEEPSEEK_API_KEY 后，使用核验过的候选快照补跑 DeepSeek 官方路径（scripts/verify_ai_release.ps1）；可在 GitHub Settings → Social preview 手动上传 docs/media/og-preview.png。"
-  branch_state: "v2.4.0 已发布于 GitHub emmmdty/QingHuan；公开 CI 后续失败，分支门禁状态待复核。"
+  pending: "按候选提交复核三方回执、完整设备回归与公开 CI。DeepSeek 官方路径缺少 DEEPSEEK_API_KEY，发布门禁未通过。对真实账本的临时测试授权不延用到后续任务。"
+  branch_state: "公开基线 5f04393 的 main CI 已通过。历史文档记载发布过 v2.4.0，2027-01-01 查询当前远程未找到对应 Release 和标签。"
   product: "docs/design.md"
   governance: "docs/agent-governance.yaml"
   user_confirmed_decisions:

@@ -1,6 +1,6 @@
 package com.tuanji.bookkeeping.accessibility
 
-import com.tuanji.bookkeeping.ai.AiSendScopes
+import com.tuanji.bookkeeping.domain.AiSendScopes
 import com.tuanji.bookkeeping.data.local.entity.AiProviderEntity
 import com.tuanji.bookkeeping.data.local.entity.CategoryEntity
 import com.tuanji.bookkeeping.data.preferences.ThemePreferences

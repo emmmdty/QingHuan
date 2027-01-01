@@ -1,5 +1,7 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AiDraftUndoGuard
+import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.data.local.entity.TransactionEntity
 import com.tuanji.bookkeeping.data.repository.BookkeepingRepository
 import com.tuanji.bookkeeping.domain.DraftCatalog

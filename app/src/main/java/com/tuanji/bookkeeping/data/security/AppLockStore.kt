@@ -15,7 +15,7 @@ class AppLockStore(context: Context) {
         prefs.getBoolean(KEY_LOCK_ENABLED_MIRROR, false) && hasPin()
 
     fun setLockEnabledMirror(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_LOCK_ENABLED_MIRROR, enabled).commit()
+        prefs.edit(commit = true) { putBoolean(KEY_LOCK_ENABLED_MIRROR, enabled) }
     }
 
     fun hasPin(): Boolean = !prefs.getString(KEY_PIN_HASH_ENC, null).isNullOrBlank()
@@ -23,11 +23,11 @@ class AppLockStore(context: Context) {
     fun savePin(pin: String) {
         val hashed = PinHash.hashPin(pin)
         val encrypted = KeystoreCrypto.encryptStringToBase64(hashed)
-        prefs.edit()
-            .putString(KEY_PIN_HASH_ENC, encrypted)
-            .remove(KEY_FAILED_ATTEMPTS)
-            .remove(KEY_LOCKOUT_UNTIL)
-            .commit()
+        prefs.edit(commit = true) {
+            putString(KEY_PIN_HASH_ENC, encrypted)
+            remove(KEY_FAILED_ATTEMPTS)
+            remove(KEY_LOCKOUT_UNTIL)
+        }
     }
 
     fun verifyPin(pin: String): Boolean {
@@ -62,27 +62,27 @@ class AppLockStore(context: Context) {
         }
         val failed = prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
         val wait = PinAttemptLimiter.lockoutMillisFor(failed)
-        prefs.edit()
-            .putInt(KEY_FAILED_ATTEMPTS, failed)
-            .putLong(KEY_LOCKOUT_UNTIL, if (wait > 0L) now + wait else 0L)
-            .apply()
+        prefs.edit {
+            putInt(KEY_FAILED_ATTEMPTS, failed)
+            putLong(KEY_LOCKOUT_UNTIL, if (wait > 0L) now + wait else 0L)
+        }
         return PinVerifyResult(success = false, failedAttempts = failed, lockoutRemainingMillis = wait)
     }
 
     fun resetAttempts() {
-        prefs.edit()
-            .remove(KEY_FAILED_ATTEMPTS)
-            .remove(KEY_LOCKOUT_UNTIL)
-            .apply()
+        prefs.edit {
+            remove(KEY_FAILED_ATTEMPTS)
+            remove(KEY_LOCKOUT_UNTIL)
+        }
     }
 
     fun clearPin() {
-        prefs.edit()
-            .remove(KEY_PIN_HASH_ENC)
-            .putBoolean(KEY_LOCK_ENABLED_MIRROR, false)
-            .remove(KEY_FAILED_ATTEMPTS)
-            .remove(KEY_LOCKOUT_UNTIL)
-            .commit()
+        prefs.edit(commit = true) {
+            remove(KEY_PIN_HASH_ENC)
+            putBoolean(KEY_LOCK_ENABLED_MIRROR, false)
+            remove(KEY_FAILED_ATTEMPTS)
+            remove(KEY_LOCKOUT_UNTIL)
+        }
     }
 
     companion object {

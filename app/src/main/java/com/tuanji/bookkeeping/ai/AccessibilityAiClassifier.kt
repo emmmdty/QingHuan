@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.domain.AccessibilityAiClassification
 import com.tuanji.bookkeeping.core.model.MoneyParseResult
 import com.tuanji.bookkeeping.core.model.MoneyParser
 import com.tuanji.bookkeeping.data.local.PendingCategories
@@ -13,16 +14,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.time.LocalDateTime
 import java.time.ZoneId
-
-/**
- * 保存前由在线视觉模型基于整页截图给出的收支类型/分类判断。
- * 只返回类型、分类名与商户名，不返回账本/账户/关联人；字段缺失或非法时调用方回退本地规则。
- */
-data class AccessibilityAiClassification(
-    val rootType: String? = null,
-    val categoryName: String = "",
-    val merchant: String = ""
-)
 
 /**
  * 整屏截图直接提取的交易事实（用于节点空白页自动补抓，或用户主动一键静默识屏）。

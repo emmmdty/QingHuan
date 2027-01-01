@@ -232,6 +232,27 @@ object DialogueEngine {
         }
 
         noWriteReply(text)?.let { reply ->
+            // 拒绝写入仍可在本机查账。只解析明确的查询子句，不回到记账、记忆或工具路由。
+            val lookup = declineWrite.replace(text, "").removePrefix("先").trim(' ', '，', ',', '。', '！')
+                .substringBefore('？').substringBefore('?')
+                .replace(Regex("""^(?:先)?(?:请|帮我)?(?:光|只|就)?(?:查|看)(?:一下|一查|一看|查|看|下)?"""), "")
+                .replace("一整年", "")
+            if (declineWrite.containsMatchIn(text) &&
+                Regex("收入|支出|消费|花了|花费|账单").containsMatchIn(lookup) &&
+                IntentClassifier.classify(lookup) == ParseIntent.QUERY &&
+                !Regex("删除|修改|清空|新增|忽略|假如|举例").containsMatchIn(text)
+            ) {
+                val resolved = resolveQuery(input.copy(text = lookup), catalog)
+                resolved.query?.let { query ->
+                    return DialogueOutcome(
+                        DialogueAction.ANSWER_QUERY, "已在本机查询，未记账。",
+                        working.copy(lastQuery = query, pendingQuery = null), query = query
+                    )
+                }
+                resolved.needsClarification?.let {
+                    return DialogueOutcome(DialogueAction.ASK_CLARIFICATION, it, working)
+                }
+            }
             return DialogueOutcome(action = DialogueAction.REJECTED, replyText = reply, state = working)
         }
 
@@ -776,14 +797,27 @@ object DialogueEngine {
                     (metric == QueryMetric.DETAIL && merchant == null && it != categoryWord &&
                         (it == "手机" || category == null && it.length >= 2)))
         }
-        if (item == null && category == null && categoryWord.isNotBlank() &&
-            categoryWord !in listOf("发薪", "资产盘点", "资产", "净值", "预算")) {
+        // “找一下 AutoDL 的历史订单”“搜一下海底捞的历史订单”这类明确找店问订单的请求，
+        // 未知店名按商户关键词查询，不再被当成未知分类卡住；普通“未知分类花多少”仍先澄清。
+        val latinMerchant = categoryWord.takeIf {
+            !exclude && !income && category == null && item == null && merchant == null &&
+                it.length >= 2 && Regex("[A-Za-z]").containsMatchIn(it)
+        }
+        val orderLookup = Regex("""订单|(?:找一下|找下|找找|搜一下|搜下|搜搜|翻一下).{0,24}(?:历史|记录|账单)""")
+            .containsMatchIn(raw)
+        val chineseMerchant = categoryWord.takeIf {
+            !exclude && !income && category == null && item == null && merchant == null &&
+                it.length >= 2 && orderLookup
+        }
+        val effectiveMerchant = merchant ?: latinMerchant ?: chineseMerchant
+        if (item == null && category == null && latinMerchant == null && chineseMerchant == null &&
+            categoryWord.isNotBlank() && categoryWord !in listOf("发薪", "资产盘点", "资产", "净值", "预算")) {
             return QueryResolution(
                 needsClarification = "没能确定全部查询条件，请说出一个分类全名或用“在某家店”指定商户。",
                 delegateToAi = true
             )
         }
-        val keepCategory = category == null && merchant == null && item == null
+        val keepCategory = category == null && effectiveMerchant == null && item == null
         var focus = prev.copy(
             item = if (keepCategory) prev.item else item,
             categoryId = if (keepCategory) prev.categoryId else category?.id,
@@ -791,7 +825,7 @@ object DialogueEngine {
             excludeCategory = if (keepCategory) prev.excludeCategory else exclude,
             personId = person?.id ?: prev.personId,
             personName = person?.name ?: prev.personName,
-            merchant = merchant ?: prev.merchant.takeIf { keepCategory },
+            merchant = effectiveMerchant ?: prev.merchant.takeIf { keepCategory },
             platformId = platform?.id ?: prev.platformId,
             platformName = platform?.name ?: prev.platformName,
             amount = parsed.amount ?: prev.amount
