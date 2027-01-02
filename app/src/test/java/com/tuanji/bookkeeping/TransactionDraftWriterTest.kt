@@ -385,4 +385,135 @@ class TransactionDraftWriterTest {
         assertEquals(35L, syncedOffset.personId)
         assertEquals(listOf(2L), store.ledgerRefs[offset.id])
     }
+
+    @Test
+    fun editingExistingTransactionLocksOffsetBindingAndOffsetKind() {
+        val (store, writer) = newWriter()
+        val parentA = store.seed(
+            TransactionEntity(
+                id = 30L,
+                rootType = RootType.EXPENSE,
+                amountCents = 10_000L,
+                categoryId = 1L,
+                occurredAtMillis = 1_766_900_000_000L,
+                merchant = "商户A",
+                stableId = "parent-a"
+            ),
+            ledgers = listOf(1L)
+        )
+        val parentB = store.seed(
+            TransactionEntity(
+                id = 31L,
+                rootType = RootType.EXPENSE,
+                amountCents = 10_000L,
+                categoryId = 1L,
+                occurredAtMillis = 1_766_900_000_000L,
+                merchant = "商户A",
+                stableId = "parent-b"
+            ),
+            ledgers = listOf(1L)
+        )
+        val offset = store.seed(
+            TransactionEntity(
+                id = 32L,
+                rootType = RootType.EXPENSE,
+                amountCents = 2_000L,
+                categoryId = 1L,
+                occurredAtMillis = 1_767_000_000_000L,
+                merchant = "商户A",
+                offsetTargetId = parentA.id,
+                offsetKind = OffsetKind.REFUND,
+                stableId = "offset-lock"
+            ),
+            ledgers = listOf(1L)
+        )
+
+        // 1. 冲减单不能改绑到另一笔原支出
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                writer.persistInTransaction(
+                    draft = buildDraft(
+                        draftId = "d-rebind",
+                        existingId = offset.id,
+                        stableId = offset.stableId,
+                        amountCents = 2_000L,
+                        categoryId = 1L,
+                        merchant = "商户A",
+                        platformId = null,
+                        personId = null,
+                        ledgerIds = listOf(1L),
+                        offsetTargetId = parentB.id,
+                        offsetKind = DraftOffsetKind.REFUND
+                    ),
+                    learning = null
+                )
+            }
+        }
+
+        // 2. 冲减单不能修改 offsetKind（REFUND -> REIMBURSEMENT）
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                writer.persistInTransaction(
+                    draft = buildDraft(
+                        draftId = "d-rekind",
+                        existingId = offset.id,
+                        stableId = offset.stableId,
+                        amountCents = 2_000L,
+                        categoryId = 1L,
+                        merchant = "商户A",
+                        platformId = null,
+                        personId = null,
+                        ledgerIds = listOf(1L),
+                        offsetTargetId = parentA.id,
+                        offsetKind = DraftOffsetKind.REIMBURSEMENT
+                    ),
+                    learning = null
+                )
+            }
+        }
+
+        // 3. 冲减单不能转为普通支出
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                writer.persistInTransaction(
+                    draft = buildDraft(
+                        draftId = "d-unoffset",
+                        existingId = offset.id,
+                        stableId = offset.stableId,
+                        amountCents = 2_000L,
+                        categoryId = 1L,
+                        merchant = "商户A",
+                        platformId = null,
+                        personId = null,
+                        ledgerIds = listOf(1L),
+                        offsetTargetId = null,
+                        offsetKind = null
+                    ),
+                    learning = null
+                )
+            }
+        }
+
+        // 4. 普通支出不能直接转为冲减单
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                writer.persistInTransaction(
+                    draft = buildDraft(
+                        draftId = "d-to-offset",
+                        existingId = parentB.id,
+                        stableId = parentB.stableId,
+                        amountCents = 2_000L,
+                        categoryId = 1L,
+                        merchant = "商户A",
+                        platformId = null,
+                        personId = null,
+                        ledgerIds = listOf(1L),
+                        offsetTargetId = parentA.id,
+                        offsetKind = DraftOffsetKind.REFUND
+                    ),
+                    learning = null
+                )
+            }
+        }
+    }
 }

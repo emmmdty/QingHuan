@@ -170,12 +170,32 @@ class TransactionDraftWriter internal constructor(
             val accountIds = store.getAllAccountIds()
             require(fromId in accountIds && toId in accountIds) { "转账账户不存在" }
         }
-        val isOffset = tx.offsetTargetId != null
+        val existingForIdentity = if (tx.id != 0L) store.getById(tx.id) else null
+        if (existingForIdentity?.eventId != null) {
+            throw IllegalStateException("活动账单由活动账单元统一管理，请在活动详情中查看或整笔删除")
+        }
+        if (existingForIdentity != null) {
+            if (existingForIdentity.offsetTargetId != null) {
+                if (tx.offsetTargetId == null) {
+                    throw IllegalStateException("冲减单不能转为普通账单，请删除后重新记账")
+                }
+                if (tx.offsetTargetId != existingForIdentity.offsetTargetId) {
+                    throw IllegalStateException("冲减单不能改绑到其他原支出，请删除后重新登记")
+                }
+                if (tx.offsetKind != existingForIdentity.offsetKind) {
+                    throw IllegalStateException("冲减单类型（退款/报销）创建后不可更改")
+                }
+            } else if (tx.offsetTargetId != null) {
+                throw IllegalStateException("普通账单不能直接改为冲减单，请另行登记退款/报销")
+            }
+        }
+        val offsetTargetId = tx.offsetTargetId
+        val isOffset = offsetTargetId != null
         var normalized: TransactionEntity
         if (isOffset) {
             if (tx.offsetKind == null) throw IllegalStateException("缺少冲减类型（退款/报销）")
             if (tx.amountCents <= 0L) throw IllegalStateException("冲减金额必须大于 0")
-            val target = store.getById(tx.offsetTargetId!!)
+            val target = store.getById(offsetTargetId)
                 ?: throw IllegalStateException("关联的原支出不存在")
             if (target.deletedAtMillis != null) throw IllegalStateException("关联的原支出已删除，无法保存冲减记录")
             if (target.rootType != RootType.EXPENSE || target.offsetTargetId != null || target.eventId != null) {
@@ -227,10 +247,6 @@ class TransactionDraftWriter internal constructor(
         }
 
         // 稳定 ID：新记录由草稿推导；旧记录/显式携带时保留原值，更新空值仅兜底补齐。
-        val existingForIdentity = if (normalized.id != 0L) store.getById(normalized.id) else null
-        if (existingForIdentity?.eventId != null) {
-            throw IllegalStateException("活动账单由活动账单元统一管理，请在活动详情中查看或整笔删除")
-        }
         normalized = normalized.copy(
             stableId = normalized.stableId.ifBlank {
                 existingForIdentity?.stableId?.takeIf { it.isNotBlank() }

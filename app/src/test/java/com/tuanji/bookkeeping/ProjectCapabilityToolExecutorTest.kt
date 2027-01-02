@@ -181,27 +181,81 @@ class ProjectCapabilityToolExecutorTest {
         val durableItem = port.items.single { it.name == "降噪耳机" }
         assertEquals(AmortizationItemType.DURABLE_ASSET, durableItem.itemType)
         assertFalse(durableItem.autoRenew)
+
+        // 5. itemType 空白默认 SUBSCRIPTION；未知非空值明确拒绝 INVALID_ARGUMENT
+        val blankType = exec.execute(
+            session,
+            ManageAssetCommand(
+                operationId = "op-item-blank-type",
+                action = AssetToolAction.CREATE_ITEM,
+                itemType = "  ",
+                name = "音乐会员",
+                amountCents = 1_500L
+            )
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, blankType.status)
+        assertEquals(AmortizationItemType.SUBSCRIPTION, port.items.single { it.name == "音乐会员" }.itemType)
+
+        val badType = exec.execute(
+            session,
+            ManageAssetCommand(
+                operationId = "op-item-bad-type",
+                action = AssetToolAction.CREATE_ITEM,
+                itemType = "CRYPTO_TOKEN",
+                name = "未知项",
+                amountCents = 1_500L
+            )
+        )
+        assertEquals(LedgerToolStatus.REJECTED, badType.status)
+        assertEquals("INVALID_ARGUMENT", badType.errorCode)
     }
 
     @Test
-    fun accountCreateConsumesExplicitFieldsAndRejectsAmbiguousBankOrNetworkNames() = runBlocking {
+    fun accountCreateRequiresExplicitAccountGroupWithoutNameInference() = runBlocking {
         val (_, port, exec) = createEnv()
         val initialCount = port.accounts.size
 
-        // 1. 含银行/卡组织/信用线索且未显式提供 accountGroup / liability -> AMBIGUOUS_ACCOUNT_TYPE
-        for ((idx, ambiguousName) in listOf("招行万事达", "招商银行万事达信用卡", "Visa卡", "工行储蓄卡", "建行卡").withIndex()) {
+        // 1. 未显式提供 accountGroup 时，任何账户名（无论银行/卡组织/余额宝/花呗/现金）都禁止按名称推断
+        for ((idx, name) in listOf("招行万事达", "招商银行万事达信用卡", "Visa卡", "工行储蓄卡", "余额宝", "蚂蚁花呗", "家庭现金").withIndex()) {
             val res = exec.execute(
                 session,
                 ManageCatalogCommand(
                     operationId = "op-amb-acc-$idx",
                     action = CatalogToolAction.CREATE,
                     kind = CatalogToolKind.ACCOUNT,
-                    name = ambiguousName
+                    name = name
                 )
             )
-            assertEquals("应拒绝自行推断借记/信用属性: $ambiguousName", LedgerToolStatus.REJECTED, res.status)
+            assertEquals("未传 accountGroup 时严禁按名称推断: $name", LedgerToolStatus.REJECTED, res.status)
             assertEquals("AMBIGUOUS_ACCOUNT_TYPE", res.errorCode)
         }
+        // 仅传 liability 但未传 accountGroup 同样要求明确 accountGroup
+        val liabilityOnly = exec.execute(
+            session,
+            ManageCatalogCommand(
+                operationId = "op-acc-liab-only",
+                action = CatalogToolAction.CREATE,
+                kind = CatalogToolKind.ACCOUNT,
+                name = "中行Visa",
+                liability = true
+            )
+        )
+        assertEquals(LedgerToolStatus.REJECTED, liabilityOnly.status)
+        assertEquals("AMBIGUOUS_ACCOUNT_TYPE", liabilityOnly.errorCode)
+
+        // 未知 accountGroup 返回 INVALID_ARGUMENT
+        val unknownGroup = exec.execute(
+            session,
+            ManageCatalogCommand(
+                operationId = "op-acc-bad-group",
+                action = CatalogToolAction.CREATE,
+                kind = CatalogToolKind.ACCOUNT,
+                name = "测试卡",
+                accountGroup = "UNKNOWN_GROUP"
+            )
+        )
+        assertEquals(LedgerToolStatus.REJECTED, unknownGroup.status)
+        assertEquals("INVALID_ARGUMENT", unknownGroup.errorCode)
         assertEquals(initialCount, port.accounts.size)
 
         // 2. 显式提供 accountGroup / institution / lastFour / liability -> 严格消费并创建
@@ -225,32 +279,40 @@ class ProjectCapabilityToolExecutorTest {
         assertEquals("8848", createdDebit.lastFour)
         assertFalse(createdDebit.isLiability)
 
-        // 3. 仅显式提供 liability = true 时也可明确归为信用账户
-        val explicitLiability = exec.execute(
+        // 3. 显式提供 accountGroup = CREDIT 未传 liability -> 使用 group.defaultLiability (true)
+        val explicitCredit = exec.execute(
             session,
             ManageCatalogCommand(
                 operationId = "op-acc-visa-credit",
                 action = CatalogToolAction.CREATE,
                 kind = CatalogToolKind.ACCOUNT,
                 name = "中行Visa",
+                accountGroup = "CREDIT",
                 institution = "中国银行",
-                lastFour = "4321",
-                liability = true
+                lastFour = "4321"
             )
         )
-        assertEquals(LedgerToolStatus.SUCCEEDED, explicitLiability.status)
+        assertEquals(LedgerToolStatus.SUCCEEDED, explicitCredit.status)
         val createdCredit = port.accounts.single { it.name == "中行Visa" }
         assertEquals(AccountGroupType.CREDIT, createdCredit.groupType)
         assertTrue(createdCredit.isLiability)
         assertEquals("4321", createdCredit.lastFour)
 
-        // 4. 非歧义非银行名称仍可正常创建
+        // 4. 显式提供 accountGroup = CASH -> 创建现金账户
         val cash = exec.execute(
             session,
-            ManageCatalogCommand("op-acc-cash", CatalogToolAction.CREATE, CatalogToolKind.ACCOUNT, name = "家庭现金")
+            ManageCatalogCommand(
+                operationId = "op-acc-cash",
+                action = CatalogToolAction.CREATE,
+                kind = CatalogToolKind.ACCOUNT,
+                name = "家庭现金",
+                accountGroup = "CASH"
+            )
         )
         assertEquals(LedgerToolStatus.SUCCEEDED, cash.status)
-        assertEquals(AccountGroupType.CASH, port.accounts.single { it.name == "家庭现金" }.groupType)
+        val createdCash = port.accounts.single { it.name == "家庭现金" }
+        assertEquals(AccountGroupType.CASH, createdCash.groupType)
+        assertFalse(createdCash.isLiability)
     }
 
     @Test
@@ -351,7 +413,67 @@ class ProjectCapabilityToolExecutorTest {
         )
         assertEquals(LedgerToolStatus.REJECTED, tplAmbigCat.status)
         assertEquals("AMBIGUOUS_TARGET", tplAmbigCat.errorCode)
+
+        // TemplateToolAction.CREATE 显式 accountName 未匹配或歧义拒绝，不再静默写 null
+        val tplMissingAccount = exec.execute(
+            session,
+            ManageTemplateCommand(
+                operationId = "op-tpl-miss-acct",
+                action = TemplateToolAction.CREATE,
+                name = "通勤地铁",
+                amountCents = 500L,
+                categoryName = "餐饮美食",
+                accountName = "不存在账户"
+            )
+        )
+        assertEquals(LedgerToolStatus.REJECTED, tplMissingAccount.status)
+        assertEquals("NOT_FOUND", tplMissingAccount.errorCode)
         assertTrue(port.templates.isEmpty())
+
+        // EventToolAction.CREATE 显式 categoryName 未匹配或歧义拒绝，不再静默回退首个支出分类
+        val evMissingCat = exec.execute(
+            session,
+            ManageEventCommand(
+                operationId = "op-ev-miss-cat",
+                action = EventToolAction.CREATE,
+                title = "露营AA",
+                amountCents = 30_000L,
+                participants = listOf("我", "张三"),
+                categoryName = "不存在分类"
+            )
+        )
+        assertEquals(LedgerToolStatus.REJECTED, evMissingCat.status)
+        assertEquals("NOT_FOUND", evMissingCat.errorCode)
+
+        val evAmbigCat = exec.execute(
+            session,
+            ManageEventCommand(
+                operationId = "op-ev-amb-cat",
+                action = EventToolAction.CREATE,
+                title = "喝奶茶AA",
+                amountCents = 6_000L,
+                participants = listOf("我", "张三"),
+                categoryName = "奶茶"
+            )
+        )
+        assertEquals(LedgerToolStatus.REJECTED, evAmbigCat.status)
+        assertEquals("AMBIGUOUS_TARGET", evAmbigCat.errorCode)
+        assertTrue(port.events.isEmpty())
+
+        // EventToolAction.CREATE categoryName 留空仍走默认支出分类
+        val evBlankCat = exec.execute(
+            session,
+            ManageEventCommand(
+                operationId = "op-ev-blank-cat",
+                action = EventToolAction.CREATE,
+                title = "默认分类聚餐",
+                amountCents = 20_000L,
+                participants = listOf("我", "张三"),
+                categoryName = ""
+            )
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, evBlankCat.status)
+        assertEquals(1, port.events.size)
 
         // 4. AssetToolAction.CREATE_SNAPSHOT 未匹配账户或重复指向同一账户均拒绝，严禁写入 accountId = 0
         val unknownSnap = exec.execute(
@@ -501,5 +623,32 @@ class ProjectCapabilityToolExecutorTest {
         assertEquals(apply1.message, apply2.message)
         assertEquals(txCountBeforeApply + 1, gw.transactions.size)
         assertEquals(1, port.templates.single().useCount)
+    }
+
+    @Test
+    fun createCheckpointRunsDiskIoOutsideDbTransactionAndReplaysIdempotently() = runBlocking {
+        val (gw, basePort, exec) = createEnv()
+        var observedTxDepthDuringCheckpoint = -1
+        var checkpointCalls = 0
+        gw.customCapabilityPort = object : com.tuanji.bookkeeping.data.repository.ProjectCapabilityPort by basePort {
+            override suspend fun createSafetyCheckpoint(label: String): com.tuanji.bookkeeping.data.security.SafetySnapshotInfo {
+                checkpointCalls++
+                observedTxDepthDuringCheckpoint = gw.activeTransactionDepth
+                return basePort.createSafetyCheckpoint(label)
+            }
+        }
+
+        val cmd = CreateCheckpointCommand("op-cp-outside-tx", "事务外快照")
+        val first = exec.execute(session, cmd)
+        assertEquals(LedgerToolStatus.SUCCEEDED, first.status)
+        assertFalse(first.idempotentReplay)
+        assertEquals("磁盘 I/O 不得持有数据库写事务锁", 0, observedTxDepthDuringCheckpoint)
+        assertEquals(1, checkpointCalls)
+
+        val replay = exec.execute(session, cmd)
+        assertEquals(LedgerToolStatus.SUCCEEDED, replay.status)
+        assertTrue(replay.idempotentReplay)
+        assertEquals(first.checkpointId, replay.checkpointId)
+        assertEquals("幂等回放不得重复写磁盘快照", 1, checkpointCalls)
     }
 }

@@ -191,6 +191,11 @@ internal class ProjectCapabilityToolExecutor(
         command: LedgerToolCommand,
         block: suspend () -> LedgerToolResult
     ) -> LedgerToolResult,
+    private val runExternalIoIdempotentWrite: suspend (
+        session: LedgerHarnessSession,
+        command: LedgerToolCommand,
+        block: suspend () -> LedgerToolResult
+    ) -> LedgerToolResult,
     private val runTemplateApply: suspend (
         session: LedgerHarnessSession,
         command: ManageTemplateCommand,
@@ -432,34 +437,17 @@ internal class ProjectCapabilityToolExecutor(
                 if (active.any { it.name.equals(name, ignoreCase = true) }) {
                     return rejected(command, "ALREADY_EXISTS", "支付账户「$name」已存在。")
                 }
-                val explicitGroup = command.accountGroup.trim().takeIf { it.isNotEmpty() }?.let { raw ->
-                    runCatching { AccountGroupType.valueOf(raw.uppercase(Locale.ROOT)) }.getOrNull()
-                        ?: return rejected(command, "INVALID_ARGUMENT", "未知账户类型「$raw」。")
+                val rawGroup = command.accountGroup.trim()
+                if (rawGroup.isEmpty()) {
+                    return rejected(
+                        command,
+                        "AMBIGUOUS_ACCOUNT_TYPE",
+                        "新建支付账户「$name」必须显式指定账户类型 accountGroup（如 DEBIT_CARD / CREDIT / E_WALLET / INVESTMENT / STORED_VALUE / CASH），不得按名称自动推断。"
+                    )
                 }
-                val explicitLiability = command.liability
-                val (group, isLiability) = when {
-                    explicitGroup != null -> explicitGroup to (explicitLiability ?: explicitGroup.defaultLiability)
-                    explicitLiability != null -> {
-                        val resolvedGroup = if (explicitLiability) {
-                            AccountGroupType.CREDIT
-                        } else {
-                            inferNonLiabilityAccountGroup(name)
-                        }
-                        resolvedGroup to explicitLiability
-                    }
-                    else -> {
-                        // 遵守 docs/ai-capability-audit.md：严禁仅凭卡组织、银行或信用等易歧义名称线索自行推断借记/信用属性
-                        if (ambiguousAccountTypeRegex.containsMatchIn(name)) {
-                            return rejected(
-                                command,
-                                "AMBIGUOUS_ACCOUNT_TYPE",
-                                "账户名称「$name」含银行/卡组织/信用等线索，无法自动推断借记或信用属性，请明确提供 accountGroup（如 DEBIT_CARD / CREDIT）或 liability。"
-                            )
-                        }
-                        val inferred = inferUnambiguousAccountGroup(name)
-                        inferred to inferred.defaultLiability
-                    }
-                }
+                val group = runCatching { AccountGroupType.valueOf(rawGroup.uppercase(Locale.ROOT)) }.getOrNull()
+                    ?: return rejected(command, "INVALID_ARGUMENT", "未知账户类型「$rawGroup」。")
+                val isLiability = command.liability ?: group.defaultLiability
                 val id = port.savePaymentAccount(
                     PaymentAccountEntity(
                         name = name,
@@ -894,6 +882,11 @@ internal class ProjectCapabilityToolExecutor(
         } ?: AmortizationStatus.ACTIVE
         val now = clock()
         val type = parseAmortizationType(command.itemType)
+            ?: return rejected(
+                command,
+                "INVALID_ARGUMENT",
+                "不支持的物品/订阅类型「${command.itemType}」，可选：SUBSCRIPTION / DURABLE_ASSET。"
+            )
         val cycleDays = command.cycleDays?.takeIf { it > 0 }
             ?: if (type == AmortizationItemType.DURABLE_ASSET) 1095 else 30
         val cycleLabel = formatCycleLabel(type, cycleDays)
@@ -1326,8 +1319,19 @@ internal class ProjectCapabilityToolExecutor(
         } else {
             PendingCategories.idFor(rootType)
         }
-        val accountId = command.accountName.trim().takeIf { it.isNotEmpty() }?.let { an ->
-            resolveUniqueByName(port.getAllAccounts().filterNot { it.isArchived }, an) { it.name }?.id
+        val activeAccounts = port.getAllAccounts().filterNot { it.isArchived }
+        val accountId = if (command.accountName.isNotBlank()) {
+            val an = command.accountName.trim()
+            val matched = resolveUniqueByName(activeAccounts, an) { it.name }
+                ?: return ambiguousOrNotFound(
+                    command,
+                    "支付账户",
+                    an,
+                    activeAccounts.filter { it.name.contains(an, ignoreCase = true) }.map { it.name }
+                )
+            matched.id
+        } else {
+            null
         }
         val ledgerId = port.getAllLedgers().filterNot { it.isArchived }.firstOrNull { it.isDefault }?.id
         val savedId = port.saveTemplate(
@@ -1464,11 +1468,21 @@ internal class ProjectCapabilityToolExecutor(
             it.isArchived || PendingCategories.isPendingCategoryId(it.id)
         }
         val expenseCats = activeCategories.filter { it.rootType == RootType.EXPENSE }
-        val categoryId = command.categoryName.trim().takeIf { it.isNotEmpty() }?.let { cn ->
-            resolveUniqueByName(expenseCats, cn) { it.name }?.id
-        } ?: expenseCats.firstOrNull { it.parentId != null }?.id
-            ?: expenseCats.firstOrNull()?.id
-            ?: return rejected(command, "NO_EXPENSE_CATEGORY", "当前缺少可用支出分类，无法创建 AA 活动。")
+        val categoryId = if (command.categoryName.isNotBlank()) {
+            val cn = command.categoryName.trim()
+            val matched = resolveUniqueByName(expenseCats, cn) { it.name }
+                ?: return ambiguousOrNotFound(
+                    command,
+                    "分类",
+                    cn,
+                    expenseCats.filter { it.name.contains(cn, ignoreCase = true) }.map { it.name }
+                )
+            matched.id
+        } else {
+            expenseCats.firstOrNull { it.parentId != null }?.id
+                ?: expenseCats.firstOrNull()?.id
+                ?: return rejected(command, "NO_EXPENSE_CATEGORY", "当前缺少可用支出分类，无法创建 AA 活动。")
+        }
 
         val defaultLedgerIds = listOfNotNull(
             port.getAllLedgers().filterNot { it.isArchived }.firstOrNull { it.isDefault }?.id
@@ -1665,7 +1679,7 @@ internal class ProjectCapabilityToolExecutor(
         command: CreateCheckpointCommand
     ): LedgerToolResult {
         val port = gateway.capabilityPort ?: return unavailable(command)
-        return runIdempotentWrite(session, command) {
+        return runExternalIoIdempotentWrite(session, command) {
             val info = port.createSafetyCheckpoint(command.label.trim())
             LedgerToolResult(
                 operationId = command.operationId,
@@ -1946,11 +1960,6 @@ internal class ProjectCapabilityToolExecutor(
     companion object {
         private const val DEFAULT_COLOR_HEX = 0xFF1F6959L
 
-        private val ambiguousAccountTypeRegex = Regex(
-            """信用|银行|储蓄|借记|工行|招行|建行|农行|中行|交行|邮储|中信|光大|广发|浦发|民生|平安|兴业|华夏|万事达|mastercard|visa|维萨|运通|amex|jcb|银联|unionpay""",
-            RegexOption.IGNORE_CASE
-        )
-
         private fun LedgerRootKind.toEntityRootType(): RootType = when (this) {
             LedgerRootKind.EXPENSE -> RootType.EXPENSE
             LedgerRootKind.INCOME -> RootType.INCOME
@@ -1963,31 +1972,11 @@ internal class ProjectCapabilityToolExecutor(
             RootType.EXCLUDED -> LedgerRootKind.EXCLUDED
         }
 
-        private fun inferUnambiguousAccountGroup(name: String): AccountGroupType = when {
-            name.contains("花呗") || name.contains("白条") || name.contains("月付") ->
-                AccountGroupType.CREDIT
-            name.contains("现金") -> AccountGroupType.CASH
-            name.contains("理财") || name.contains("基金") || name.contains("股票") || name.contains("余额宝") ->
-                AccountGroupType.INVESTMENT
-            name.contains("储值") || name.contains("校园卡") || name.contains("公交") || name.contains("饭卡") ->
-                AccountGroupType.STORED_VALUE
-            else -> AccountGroupType.E_WALLET
-        }
-
-        private fun inferNonLiabilityAccountGroup(name: String): AccountGroupType = when {
-            name.contains("现金") -> AccountGroupType.CASH
-            name.contains("理财") || name.contains("基金") || name.contains("股票") || name.contains("余额宝") ->
-                AccountGroupType.INVESTMENT
-            name.contains("储值") || name.contains("校园卡") || name.contains("公交") || name.contains("饭卡") ->
-                AccountGroupType.STORED_VALUE
-            ambiguousAccountTypeRegex.containsMatchIn(name) -> AccountGroupType.DEBIT_CARD
-            else -> AccountGroupType.E_WALLET
-        }
-
-        private fun parseAmortizationType(raw: String): AmortizationItemType =
+        private fun parseAmortizationType(raw: String): AmortizationItemType? =
             when (raw.trim().uppercase(Locale.ROOT)) {
-                "DURABLE_ASSET", "DURABLE", "ITEM", "ASSET", "大件", "耐用物" -> AmortizationItemType.DURABLE_ASSET
-                else -> AmortizationItemType.SUBSCRIPTION
+                "", "SUBSCRIPTION", "SUB", "订阅", "周期订阅" -> AmortizationItemType.SUBSCRIPTION
+                "DURABLE_ASSET", "DURABLE", "ITEM", "ASSET", "大件", "耐用物", "耐用品", "大件耐用物" -> AmortizationItemType.DURABLE_ASSET
+                else -> null
             }
 
         private fun parseAmortizationStatus(raw: String): AmortizationStatus? =

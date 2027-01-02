@@ -138,6 +138,7 @@ class LedgerHarnessExecutorTest {
         var failOnPersistForStableId: String? = null
         var fullScanCalls = 0
         var rangeQueryCalls = 0
+        var activeTransactionDepth = 0
         var customCapabilityPort: ProjectCapabilityPort? = null
 
         override val capabilityPort: ProjectCapabilityPort?
@@ -193,6 +194,7 @@ class LedgerHarnessExecutorTest {
             val snapBackup = snapshots.toMap()
             val writesBefore = persistWriteCalls
             val hitsBefore = persistIdempotentHits
+            activeTransactionDepth++
             return try {
                 block()
             } catch (ex: Throwable) {
@@ -204,6 +206,8 @@ class LedgerHarnessExecutorTest {
                 persistWriteCalls = writesBefore
                 persistIdempotentHits = hitsBefore
                 throw ex
+            } finally {
+                activeTransactionDepth--
             }
         }
 

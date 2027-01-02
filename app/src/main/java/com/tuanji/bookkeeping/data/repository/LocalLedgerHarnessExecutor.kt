@@ -329,6 +329,9 @@ internal class LocalLedgerHarnessExecutor(
             runIdempotentWrite = { session, command, block ->
                 runCapabilityWriteTransaction(session, command, block)
             },
+            runExternalIoIdempotentWrite = { session, command, block ->
+                runExternalIoCapabilityWrite(session, command, block)
+            },
             runTemplateApply = { session, command, prepare ->
                 executeTemplateApply(session, command, prepare)
             }
@@ -1426,6 +1429,48 @@ internal class LocalLedgerHarnessExecutor(
             val undoToken: String?,
             val undoPayload: UndoOperationPayload?
         ) : TransactionOutcome
+    }
+
+    /**
+     * 含磁盘 I/O 的幂等能力写（如安全检查点）：
+     * 先查幂等表直接回放；仅新操作在事务外执行磁盘 I/O，再短事务写入 harness_operations，避免事务锁跨磁盘 I/O。
+     */
+    private suspend fun runExternalIoCapabilityWrite(
+        session: LedgerHarnessSession,
+        command: LedgerToolCommand,
+        block: suspend () -> LedgerToolResult
+    ): LedgerToolResult {
+        val existing = gateway.findOperation(command.operationId)
+        if (existing != null) {
+            if (existing.tool != command.tool.name) {
+                return rejected(
+                    command,
+                    "OPERATION_ID_CONFLICT",
+                    "operationId 已被其他命令占用：${command.operationId}"
+                )
+            }
+            if (existing.status == LedgerToolStatus.SUCCEEDED.name) {
+                return decodeReplayResult(existing.resultJson)
+            }
+        }
+        val ioResult = runCatchingCancellable { block() }.getOrElse { ex ->
+            return when (ex) {
+                is IllegalArgumentException, is IllegalStateException -> rejected(
+                    command,
+                    "DOMAIN_REJECTED",
+                    ex.message?.takeIf { it.isNotBlank() } ?: "参数或当前状态不满足业务约束。"
+                )
+                else -> LedgerToolResult(
+                    operationId = command.operationId,
+                    tool = command.tool,
+                    status = LedgerToolStatus.FAILED,
+                    errorCode = "EXECUTION_FAILED",
+                    message = ex.message?.takeIf { it.isNotBlank() } ?: "执行失败。"
+                )
+            }
+        }
+        if (ioResult.status != LedgerToolStatus.SUCCEEDED) return ioResult
+        return runCapabilityWriteTransaction(session, command) { ioResult }
     }
 
     private suspend fun runCapabilityWriteTransaction(
