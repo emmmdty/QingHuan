@@ -1695,7 +1695,8 @@ internal object AiLedgerHarnessBridge {
                         startDateIso = args["startDateIso"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
                         categoryLabel = args["categoryLabel"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         accountLabel = args["accountLabel"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        autoRenew = args["autoRenew"]?.jsonPrimitive?.booleanOrNull ?: true,
+                        autoRenew = args["autoRenew"]?.jsonPrimitive?.booleanOrNull,
+                        status = args["status"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
                         note = args["note"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         snapshotEntries = entries,
                         // 严禁模型伪造破坏性删除确认令牌
