@@ -83,24 +83,54 @@ object DatabaseEncryptionManager {
         return quarantined
     }
 
-    /** 区分密钥错误/加密库损坏与迁移 SQL 错误，避免误隔离仍可修复的账本。 */
+    /** 区分密钥错误/加密库损坏与迁移/Schema 校验错误，避免误隔离仍可修复的账本。 */
     fun isEncryptedDatabaseOpenFailure(error: Throwable): Boolean {
+        val chain = mutableListOf<Throwable>()
+        val visited = HashSet<Throwable>()
         var current: Throwable? = error
-        while (current != null) {
-            val message = current.message.orEmpty().lowercase(Locale.ROOT)
+        while (current != null && visited.add(current)) {
+            chain += current
+            current = current.cause
+        }
+        // 显式排除 Room 迁移、Schema 完整性校验及表结构 SQL 错误，防止误隔离成新空库。
+        for (item in chain) {
+            val message = item.message.orEmpty().lowercase(Locale.ROOT)
+            if (isRoomMigrationOrSchemaError(message)) {
+                return false
+            }
+        }
+        for (item in chain) {
+            val message = item.message.orEmpty().lowercase(Locale.ROOT)
+            val className = item.javaClass.simpleName
+            val isSqliteCorruptClass = className.equals("SQLiteDatabaseCorruptException", ignoreCase = true)
+            val hasDbCorruptMessage = message.contains("corrupt") && (
+                message.contains("database") ||
+                    message.contains("sqlite") ||
+                    message.contains("sqlcipher")
+                )
             if (
-                message.contains("not a database") ||
+                isSqliteCorruptClass ||
+                hasDbCorruptMessage ||
+                message.contains("file is not a database") ||
                 message.contains("file is encrypted") ||
-                message.contains("malformed") ||
-                message.contains("corrupt") ||
-                message.contains("hmac") ||
-                message.contains("sqlcipher")
+                message.contains("database disk image is malformed") ||
+                message.contains("hmac")
             ) {
                 return true
             }
-            current = current.cause
         }
         return false
+    }
+
+    private fun isRoomMigrationOrSchemaError(lowerMessage: String): Boolean {
+        if (lowerMessage.isEmpty()) return false
+        return lowerMessage.contains("migration didn't properly handle") ||
+            lowerMessage.contains("room cannot verify the data integrity") ||
+            lowerMessage.contains("a migration from") ||
+            lowerMessage.contains("pre-packaged database has an invalid schema") ||
+            lowerMessage.contains("duplicate column name") ||
+            lowerMessage.contains("no such table") ||
+            lowerMessage.contains("no such column")
     }
 
     fun isDatabaseEncryptedFile(context: Context, dbName: String): Boolean {

@@ -126,7 +126,8 @@ class AccessibilityBookkeepingService : AccessibilityService() {
         CapturePrivacyGate(
             screenshotSupported = { screenshotSupported },
             themePreferences = themePreferences,
-            captureScreenshot = { captureScreenshotFile() }
+            captureScreenshot = { captureScreenshotFile() },
+            tempScreenshotDir = CapturePrivacyGate.tempScreenshotDir(applicationContext.cacheDir)
         )
     }
     private var screenOffReceiverRegistered = false
@@ -1347,7 +1348,11 @@ class AccessibilityBookkeepingService : AccessibilityService() {
             if (!started && continuation.isActive) continuation.resume(null)
         } ?: return null
         return withContext(Dispatchers.IO) {
-            val target = File(applicationContext.cacheDir, "a11y_ai_${System.nanoTime()}.jpg")
+            val tempDir = CapturePrivacyGate.tempScreenshotDir(applicationContext.cacheDir).apply { mkdirs() }
+            val target = File(
+                tempDir,
+                "${CapturePrivacyGate.TEMP_SCREENSHOT_PREFIX}${System.nanoTime()}${CapturePrivacyGate.TEMP_SCREENSHOT_SUFFIX}"
+            )
             try {
                 val ok = FileOutputStream(target).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)

@@ -62,6 +62,12 @@ data class LlmHistoryTurn(
 object LlmHttpClient {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    @Volatile
+    internal var allowDebugCleartextInTests: Boolean = true
+
+    internal fun effectiveAllowLocalCleartext(requested: Boolean): Boolean =
+        BuildConfig.DEBUG && allowDebugCleartextInTests && requested
+
     suspend fun chatCompletion(
         provider: AiProviderEntity,
         systemPrompt: String,
@@ -111,7 +117,8 @@ object LlmHttpClient {
         if (provider.apiKey.isBlank()) {
             return@withContext LlmCallResult(false, errorMessage = "未填写 API Key")
         }
-        validateEndpointUrl(provider.baseUrl, allowLocalCleartext = allowLocalCleartext)?.let { urlErr ->
+        val allowCleartext = effectiveAllowLocalCleartext(allowLocalCleartext)
+        validateEndpointUrl(provider.baseUrl, allowLocalCleartext = allowCleartext)?.let { urlErr ->
             return@withContext LlmCallResult(false, errorMessage = urlErr)
         }
         if (statementPages.isNotEmpty() && (!provider.supportsVision || imageLocalPath != null)) {
@@ -197,7 +204,8 @@ object LlmHttpClient {
         if (provider.baseUrl.isBlank()) {
             return@withContext ModelFetchResult(false, errorMessage = "请先填写接口地址")
         }
-        validateEndpointUrl(provider.baseUrl, allowLocalCleartext = allowLocalCleartext)?.let { urlErr ->
+        val allowCleartext = effectiveAllowLocalCleartext(allowLocalCleartext)
+        validateEndpointUrl(provider.baseUrl, allowLocalCleartext = allowCleartext)?.let { urlErr ->
             return@withContext ModelFetchResult(false, errorMessage = urlErr)
         }
         val started = System.currentTimeMillis()
@@ -263,6 +271,7 @@ object LlmHttpClient {
         rawUrl: String,
         allowLocalCleartext: Boolean = BuildConfig.DEBUG
     ): String? {
+        val effectiveAllowLocalCleartext = effectiveAllowLocalCleartext(allowLocalCleartext)
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return "请先填写接口地址"
         val parsed = runCatching { URL(trimmed) }.getOrNull() ?: return "接口地址格式不正确"
@@ -271,14 +280,14 @@ object LlmHttpClient {
         if (host.isBlank()) return "接口地址缺少域名或主机"
         if (scheme == "https") return null
         if (scheme == "http" && host in LOCAL_CLEARTEXT_HOSTS) {
-            return if (allowLocalCleartext) {
+            return if (effectiveAllowLocalCleartext) {
                 null
             } else {
                 "正式版仅允许 HTTPS 接口；如需连接本机模型服务，请配置 HTTPS 或使用调试版"
             }
         }
         if (scheme == "http") {
-            return if (allowLocalCleartext) {
+            return if (effectiveAllowLocalCleartext) {
                 "为保护密钥安全，公网接口仅允许 HTTPS（调试版仅 localhost / 127.0.0.1 / 10.0.2.2 允许 HTTP）"
             } else {
                 "为保护密钥安全，接口仅允许 HTTPS"
@@ -294,10 +303,15 @@ object LlmHttpClient {
         return if (secret.length >= 6) text.replace(secret, "***") else text
     }
 
-    private fun readErrorStreamBounded(reader: BufferedReader, maxChars: Int = 65_536): String {
+    private fun readErrorStreamBounded(
+        reader: BufferedReader,
+        maxChars: Int = 65_536,
+        checkCancelled: () -> Unit = {}
+    ): String {
         val sb = StringBuilder()
         val buf = CharArray(2048)
         while (sb.length < maxChars) {
+            checkCancelled()
             val toRead = minOf(buf.size, maxChars - sb.length)
             val n = reader.read(buf, 0, toRead)
             if (n < 0) break
@@ -587,26 +601,67 @@ object LlmHttpClient {
         return contentText to usage
     }
 
-    private fun executeGet(urlStr: String, headers: Map<String, String>, secretToRedact: String = ""): String {
+    private suspend fun executeGet(
+        urlStr: String,
+        headers: Map<String, String>,
+        secretToRedact: String = ""
+    ): String {
+        coroutineContext.ensureActive()
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 30_000
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
         }
+        val cancelled = AtomicBoolean(false)
         return try {
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
-                if (code in 200..299) readBoundedText(reader, MAX_FALLBACK_BODY_CHARS)
-                else readErrorStreamBounded(reader)
-            }.orEmpty()
-            if (code !in 200..299) {
-                error("HTTP $code：${redactSecret(text, secretToRedact).take(200)}")
+            suspendCancellableCoroutine { call ->
+                fun checkCancelled() {
+                    if (cancelled.get() || !call.isActive) {
+                        conn.disconnectQuietly()
+                        throw CancellationException("请求已取消")
+                    }
+                    call.context.ensureActive()
+                }
+                call.invokeOnCancellation {
+                    cancelled.set(true)
+                    Dispatchers.IO.dispatch(EmptyCoroutineContext) {
+                        conn.disconnectQuietly()
+                    }
+                }
+                val outcome = try {
+                    checkCancelled()
+                    val code = conn.responseCode
+                    checkCancelled()
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val text = stream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                        if (code in 200..299) {
+                            readBoundedText(reader, MAX_FALLBACK_BODY_CHARS, ::checkCancelled)
+                        } else {
+                            readErrorStreamBounded(reader, checkCancelled = ::checkCancelled)
+                        }
+                    }.orEmpty()
+                    checkCancelled()
+                    if (code !in 200..299) {
+                        error("HTTP $code：${redactSecret(text, secretToRedact).take(200)}")
+                    }
+                    Result.success(text)
+                } catch (ce: CancellationException) {
+                    conn.disconnectQuietly()
+                    if (call.isActive) call.cancel(ce)
+                    return@suspendCancellableCoroutine
+                } catch (err: Throwable) {
+                    if (cancelled.get() || !call.isActive) {
+                        conn.disconnectQuietly()
+                        if (call.isActive) call.cancel(CancellationException("请求已取消", err))
+                        return@suspendCancellableCoroutine
+                    }
+                    Result.failure(err)
+                }
+                if (call.isActive) call.resumeWith(outcome)
             }
-            text
         } finally {
-            conn.disconnect()
+            conn.disconnectQuietly()
         }
     }
 

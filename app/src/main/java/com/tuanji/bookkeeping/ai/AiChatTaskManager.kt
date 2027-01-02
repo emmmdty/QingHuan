@@ -42,7 +42,7 @@ object AiChatTaskManager {
     private const val DONE_NOTIFICATION_BASE_ID = 42_000
 
     @Volatile
-    internal var taskDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+    internal var taskDispatcher: CoroutineDispatcher = Dispatchers.Default
 
     private val appScope = CoroutineScope(SupervisorJob())
 
@@ -106,7 +106,7 @@ object AiChatTaskManager {
         val ctx = appContext ?: return
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(doneNotificationId(sessionId))
+            nm.cancel(doneNotificationTag(sessionId), DONE_NOTIFICATION_BASE_ID)
         } catch (_: Throwable) {
             // 通知取消失败不影响主流程
         }
@@ -119,7 +119,7 @@ object AiChatTaskManager {
         val ctx = appContext ?: return
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            toClear.forEach { sid -> nm.cancel(doneNotificationId(sid)) }
+            toClear.forEach { sid -> nm.cancel(doneNotificationTag(sid), DONE_NOTIFICATION_BASE_ID) }
         } catch (_: Throwable) {
             // 静默兜底
         }
@@ -130,28 +130,49 @@ object AiChatTaskManager {
         @Volatile
         private var currentKey: Long
     ) {
-        fun rebindSession(sessionId: Long) {
-            if (currentKey == sessionId) return
-            val oldKey = currentKey
-            currentKey = sessionId
+        private fun locateEntry(map: Map<Long, AiSessionTaskState>): Pair<Long, AiSessionTaskState>? {
+            val fastKey = currentKey
+            val fast = map[fastKey]
+            if (fast != null && fast.taskId == taskId) return fastKey to fast
+            val found = map.entries.firstOrNull { it.value.taskId == taskId } ?: return null
+            return found.key to found.value
+        }
+
+        fun rebindSession(sessionId: Long): Boolean {
+            var rebound = false
             _tasksBySession.update { map ->
-                val cur = map[oldKey]?.takeIf { it.taskId == taskId } ?: return@update map
+                rebound = false
+                val (oldKey, cur) = locateEntry(map) ?: return@update map
+                if (oldKey == sessionId) {
+                    rebound = true
+                    return@update map
+                }
+                val existing = map[sessionId]
+                if (existing != null && existing.taskId != taskId) {
+                    // 目标会话已存在其他活跃任务时禁止覆盖，避免产生孤儿 Job 或丢失原任务状态
+                    return@update map
+                }
+                rebound = true
                 (map - oldKey) + (sessionId to cur.copy(sessionId = sessionId))
             }
+            if (!rebound) return false
+            currentKey = sessionId
             refreshBackgroundServiceIfNeeded()
+            return true
         }
 
         fun updateProgress(update: AiProgressUpdate) {
             var changed = false
             _tasksBySession.update { map ->
-                val cur = map[currentKey]?.takeIf { it.taskId == taskId } ?: return@update map
+                changed = false
+                val (key, cur) = locateEntry(map) ?: return@update map
                 if (cur.committing && update.phase != AiProgressPhase.COMMITTING) return@update map
                 if (cur.phase == update.phase && cur.statusText == update.label && cur.detailText == update.detail) {
                     return@update map
                 }
                 changed = true
                 map + (
-                    currentKey to cur.copy(
+                    key to cur.copy(
                         phase = update.phase,
                         statusText = update.label,
                         detailText = update.detail
@@ -164,10 +185,10 @@ object AiChatTaskManager {
         fun appendStreamingDelta(delta: String) {
             if (delta.isEmpty()) return
             _tasksBySession.update { map ->
-                val cur = map[currentKey]?.takeIf { it.taskId == taskId } ?: return@update map
+                val (key, cur) = locateEntry(map) ?: return@update map
                 if (cur.committing) return@update map
                 map + (
-                    currentKey to cur.copy(
+                    key to cur.copy(
                         phase = AiProgressPhase.STREAMING,
                         statusText = "正在生成回复…",
                         streamingText = cur.streamingText + delta
@@ -180,10 +201,11 @@ object AiChatTaskManager {
         fun enterCommitting(): Boolean {
             var entered = false
             _tasksBySession.update { map ->
-                val cur = map[currentKey]?.takeIf { it.taskId == taskId } ?: return@update map
+                entered = false
+                val (key, cur) = locateEntry(map) ?: return@update map
                 entered = true
                 map + (
-                    currentKey to cur.copy(
+                    key to cur.copy(
                         phase = AiProgressPhase.COMMITTING,
                         statusText = "正在核对并写入账本…",
                         detailText = "",
@@ -193,11 +215,14 @@ object AiChatTaskManager {
                     )
                 )
             }
-            refreshBackgroundServiceIfNeeded()
+            if (entered) refreshBackgroundServiceIfNeeded()
             return entered
         }
 
-        fun currentSessionId(): Long? = currentKey.takeIf { it != UNASSIGNED_SESSION_KEY }
+        fun currentSessionId(): Long? {
+            val liveKey = locateEntry(_tasksBySession.value)?.first ?: currentKey
+            return liveKey.takeIf { it != UNASSIGNED_SESSION_KEY }
+        }
     }
 
     /**
@@ -238,6 +263,14 @@ object AiChatTaskManager {
                 notice = block(handle)
             } catch (ce: CancellationException) {
                 throw ce
+            } catch (err: Throwable) {
+                val summary = err.message?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
+                    ?: "后台处理遇到异常，请返回对话重试"
+                notice = TaskCompletionNotice(
+                    title = "清欢智记处理失败",
+                    body = summary,
+                    markUnreadIfNotViewing = true
+                )
             } finally {
                 jobsByTaskId.remove(taskId)
                 val finalSessionId = handle.currentSessionId()
@@ -252,22 +285,24 @@ object AiChatTaskManager {
                     } else if (!isForeground.get()) {
                         AiChatBackgroundService.updateNotification(ctx)
                     }
-                    if (notice != null && finalSessionId != null) {
-                        if (!isForeground.get()) {
-                            _unreadCompletedSessions.update { it + finalSessionId }
+                }
+                if (notice != null && finalSessionId != null) {
+                    if (!isForeground.get()) {
+                        _unreadCompletedSessions.update { it + finalSessionId }
+                        if (ctx != null) {
                             postCompletionNotification(ctx, finalSessionId, notice)
-                        } else if (notice.markUnreadIfNotViewing) {
-                            _unreadCompletedSessions.update { it + finalSessionId }
                         }
+                    } else if (notice.markUnreadIfNotViewing) {
+                        _unreadCompletedSessions.update { it + finalSessionId }
                     }
                 }
             }
         }
         jobsByTaskId[taskId] = job
         job.start()
-        if (!isForeground.get()) {
-            appContext?.let { AiChatBackgroundService.start(it) }
-        }
+        // Android 12–17 禁止在已退后台后调用 startForegroundService()；
+        // 保活前台服务仅在 onAppPausedWithBackgroundRisk() 的合法退后台窗口内拉起，
+        // 已在后台启动的新任务直接以应用级协程运行。
         return true
     }
 
@@ -319,8 +354,9 @@ object AiChatTaskManager {
         }
     }
 
-    private fun doneNotificationId(sessionId: Long): Int =
-        DONE_NOTIFICATION_BASE_ID + ((sessionId and 0x3FFF).toInt())
+    internal fun doneNotificationTag(sessionId: Long): String = "chat_session_$sessionId"
+
+    internal fun doneNotificationId(): Int = DONE_NOTIFICATION_BASE_ID
 
     private fun hasNotificationPermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
@@ -349,12 +385,14 @@ object AiChatTaskManager {
                 nm.createNotificationChannel(channel)
             }
             val openIntent = Intent(context, MainActivity::class.java).apply {
+                // 唯一 action 确保不同 64 位 sessionId 的 PendingIntent 在 filterEquals 维度互不覆盖
+                action = "com.tuanji.bookkeeping.action.OPEN_CHAT_SESSION_$sessionId"
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(EXTRA_OPEN_CHAT_SESSION_ID, sessionId)
             }
             val pi = PendingIntent.getActivity(
                 context,
-                doneNotificationId(sessionId),
+                DONE_NOTIFICATION_BASE_ID,
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -367,7 +405,7 @@ object AiChatTaskManager {
                 .setContentIntent(pi)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .build()
-            nm.notify(doneNotificationId(sessionId), notification)
+            nm.notify(doneNotificationTag(sessionId), DONE_NOTIFICATION_BASE_ID, notification)
         } catch (_: Throwable) {
             // 通知发送受系统策略限制时静默降级，消息已安全落库
         }

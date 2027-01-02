@@ -11,7 +11,6 @@ import com.tuanji.bookkeeping.ai.AiRequestPolicy
 import com.tuanji.bookkeeping.ai.AiTextMessagePayload
 import com.tuanji.bookkeeping.ai.ChatTurnRoute
 import com.tuanji.bookkeeping.ai.DraftBookingService
-import com.tuanji.bookkeeping.ai.InsightRequest
 import com.tuanji.bookkeeping.ai.LlmHistoryTurn
 import com.tuanji.bookkeeping.ai.PreTurnDecision
 import com.tuanji.bookkeeping.ai.TaskCompletionNotice
@@ -80,10 +79,6 @@ internal class ChatSender(
         val providerReady = stateNow.aiEnabled && AiRequestPolicy.shouldCallOnline(provider, allowNetwork = true)
         if (pickedImageUri == null && targetSessionId != null && TurnPlanner.isCancelPendingDraftsIntent(text)) {
             drafts.cancelPendingAiDrafts(text, targetSessionId)
-            return
-        }
-        if (pickedImageUri == null && InsightRequest.parse(text) != null) {
-            executeChatSend(text, null, allowNetwork = false, scopes, targetSessionId)
             return
         }
         when (TurnPlanner.planPreTurn(text, hasImage = pickedImageUri != null, hasPendingDraft = hasPendingDraft)) {
@@ -245,8 +240,11 @@ internal class ChatSender(
             canStop = allowNetwork,
             initialStatus = "正在理解你的意思…"
         ) { handle ->
+            var boundRepo: BookkeepingRepository? = null
+            var createdOrBoundSessionId: Long? = null
             try {
                 val repo = runtime.awaitRepo() ?: return@launchTask null
+                boundRepo = repo
                 if (allowNetwork) {
                     if (repo.getLocalHarnessGrant() == null || approvedProvider == null || repo.getActiveAiProvider() != approvedProvider ||
                         themePrefs.userPrefs.first().aiSendScopes != scopes
@@ -296,6 +294,7 @@ internal class ChatSender(
                     if (repo.insertChatMessage(userMsg) < 0L) return@launchTask null
                     existingSid
                 }
+                createdOrBoundSessionId = sid
                 handle.rebindSession(sid)
                 val stateBefore = sessions.contexts.forTurn(sid, ledgerEpoch)
                 val turn = AiBookkeepingAgent(repo).handleUserPrompt(
@@ -450,7 +449,34 @@ internal class ChatSender(
             } catch (err: CancellationException) {
                 throw err
             } catch (err: Exception) {
-                runtime.showToast("AI 请求失败：${err.message ?: "未知错误"}")
+                val sid = createdOrBoundSessionId
+                val repo = boundRepo
+                val reason = err.message?.takeIf { it.isNotBlank() } ?: "未知错误"
+                if (sid != null && repo != null) {
+                    runCatchingCancellable {
+                        if (repo.getChatSession(sid) != null) {
+                            repo.insertChatMessage(
+                                AiChatMessageEntity(
+                                    sessionId = sid,
+                                    role = ChatRole.ASSISTANT,
+                                    content = "AI 请求失败：$reason。本次未改动账本，请重试。",
+                                    payloadType = ChatPayloadType.TEXT,
+                                    payloadJson = AiMessageCodec.encodeTextMeta(
+                                        AiTextMessagePayload(retrySuggested = true, localOnly = !allowNetwork)
+                                    )
+                                )
+                            )
+                        }
+                    }
+                }
+                if (generation == sessions.chatComposerGeneration.value &&
+                    statement == null &&
+                    pickedImageUri == null &&
+                    text.isNotBlank()
+                ) {
+                    sessions.restoredAiInputText.value = text
+                }
+                runtime.showToast("AI 请求失败：$reason")
                 TaskCompletionNotice(
                     title = "清欢智记处理中断",
                     body = "请求未完成，点击回到应用重试",

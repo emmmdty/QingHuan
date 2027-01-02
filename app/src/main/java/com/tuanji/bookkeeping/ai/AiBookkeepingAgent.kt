@@ -38,6 +38,7 @@ import com.tuanji.bookkeeping.engine.bookkeeping.MerchantNormalizer
 import com.tuanji.bookkeeping.engine.bookkeeping.PastedOrder
 import com.tuanji.bookkeeping.engine.bookkeeping.ParseInput
 import com.tuanji.bookkeeping.engine.bookkeeping.ParseIntent
+import com.tuanji.bookkeeping.engine.bookkeeping.PendingQuery
 import com.tuanji.bookkeeping.engine.bookkeeping.QueryContext
 import com.tuanji.bookkeeping.engine.bookkeeping.QueryMetric
 import com.tuanji.bookkeeping.domain.BillDocument
@@ -74,6 +75,31 @@ data class AiAgentTurn(
  * 记忆管理与复盘轮次不进历史，避免解读正文在后续请求中绕过分项授权。
  */
 object AiChatHistoryFilter {
+    private val READ_ONLY_HARNESS_TOOLS = setOf(
+        "QUERY_LEDGER",
+        "GET_TRANSACTION",
+        "RUN_SELF_CHECK",
+        "RECONCILE"
+    )
+    private val internalReceiptFieldRegex = Regex(
+        """[,，;；\s]*["']?(?:rowDigest|expectedRowDigest|operationId|undoTokens?)["']?\s*[:=]\s*(?:\[[^\]]*\]|"[^"]*"|'[^']*'|[^\s,，;；}）)\]]+)"""
+    )
+    private val internalGeneratedTokenRegex = Regex(
+        """\b(?:op_s\d+_[0-9a-zA-Z_-]+|op_(?:confirm|undo|refund|query|del|bulk|upd|purge|selfcheck|cp|cat|tpl|rec|snap|item|ev)_[0-9a-fA-F-]+|undo_[0-9a-zA-F-]+)\b"""
+    )
+
+    internal fun sanitizeAssistantHistoryText(content: String): String {
+        if (content.isBlank()) return content
+        val stripped = internalReceiptFieldRegex.replace(content, "")
+            .let { internalGeneratedTokenRegex.replace(it, "") }
+            .replace(Regex("""\(\s*[,，;；\s]*\)|（\s*[,，;；\s]*）|\{\s*[,，;；\s]*\}"""), "")
+            .replace(Regex("""([（(\[{])\s*[,，;；]+"""), "$1")
+            .replace(Regex("""[,，;；]+\s*([）)\]}])"""), "$1")
+            .replace(Regex("""[ \t]{2,}"""), " ")
+            .trim()
+        return stripped
+    }
+
     fun buildOnlineHistory(messages: List<AiChatMessageEntity>, maxTurns: Int = 6): List<LlmHistoryTurn> {
         if (messages.isEmpty()) return emptyList()
         val boundary = messages.indexOfLast {
@@ -84,23 +110,34 @@ object AiChatHistoryFilter {
         val skipIndices = mutableSetOf<Int>()
         for (i in messages.indices) {
             val msg = messages[i]
+            val meta = AiMessageCodec.decodeTextMeta(msg.payloadJson)
+            val isOnlineReadOnlyTool = msg.role == ChatRole.ASSISTANT && msg.payloadType == ChatPayloadType.TEXT &&
+                meta != null &&
+                meta.memoryAction == null &&
+                !meta.localOnly &&
+                !meta.localQuery &&
+                !meta.document &&
+                !meta.contextReset &&
+                meta.appAction == null &&
+                (meta.onlineReadOnly || (meta.usage != null && meta.harnessReceipt?.tool in READ_ONLY_HARNESS_TOOLS))
             val localReply = msg.role == ChatRole.ASSISTANT && msg.payloadType == ChatPayloadType.TEXT &&
-                AiMessageCodec.decodeTextMeta(msg.payloadJson)?.let {
-                    it.memoryAction != null || it.localQuery || it.harnessReceipt != null || it.appAction != null
+                meta?.let {
+                    it.memoryAction != null || it.localOnly || it.localQuery || it.document || it.contextReset ||
+                        it.harnessReceipt != null || it.appAction != null
                 } == true
+            if (isOnlineReadOnlyTool) {
+                // 同任务的在线只读工具查询保留可见问答文本（不含回执、rowDigest 或个人记忆），支持多轮选单、追问与退款承接。
+                continue
+            }
             if (localReply || msg.payloadType == ChatPayloadType.ANALYSIS_REPORT) {
                 skipIndices += i
-                val meta = AiMessageCodec.decodeTextMeta(msg.payloadJson)
-                // 同一任务的在线查询保留用户问法。回执、候选明细、内部 ID 与写入授权不带到下一轮。
-                if (meta?.usage != null && meta.harnessReceipt?.tool == "QUERY_LEDGER") continue
                 if (i > 0 && messages[i - 1].role == ChatRole.USER) {
                     skipIndices += (i - 1)
                 }
             } else if (msg.role == ChatRole.USER &&
-                (AiMessageCodec.decodeTextMeta(msg.payloadJson)?.let { it.localOnly || it.document } == true ||
+                (meta?.let { it.localOnly || it.document } == true ||
                     MemoryCommandParser.parse(msg.content) != null ||
-                    DialogueEngine.noWriteReply(msg.content) != null ||
-                    BookkeepingDomainGuard.checkOffTopic(msg.content) != null)) {
+                    DialogueEngine.noWriteReply(msg.content) != null)) {
                 skipIndices += i
                 if (messages.getOrNull(i + 1)?.role == ChatRole.ASSISTANT) skipIndices += i + 1
             }
@@ -109,8 +146,9 @@ object AiChatHistoryFilter {
             .takeLast(maxTurns)
             .map { msg ->
                 val role = if (msg.role == ChatRole.USER) "user" else "assistant"
-                // 草稿载荷含本机预填、内部标识和用量，历史授权仅发送可见对话。
-                LlmHistoryTurn(role, msg.content)
+                // 草稿载荷含本机预填、内部标识和用量，历史授权仅发送可见对话；助手文本剥离误回显的内部回执字段。
+                val text = if (msg.role == ChatRole.ASSISTANT) sanitizeAssistantHistoryText(msg.content) else msg.content
+                LlmHistoryTurn(role, text)
             }
     }
 }
@@ -194,25 +232,6 @@ class AiBookkeepingAgent internal constructor(
             return AiAgentTurn(reply, baseState.copy(lastQuery = query, pendingQuery = null))
         }
 
-        if (imageLocalPath == null) InsightRequest.parse(userText)?.let { request ->
-            val zone = ZoneId.of(zoneId)
-            val date = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-            val answer = when (request) {
-                InsightRequest.SPENDING -> {
-                    val first = date.withDayOfMonth(1)
-                    val start = first.atStartOfDay(zone).toInstant().toEpochMilli()
-                    val previous = first.minusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                    val currentRows = BillLookup(start, nowMillis, false).load(repo)
-                    val priorRows = BillLookup(previous, start - 1, false).load(repo)
-                    "本月至今与上月整月对比\n" + spendingChange(currentRows, priorRows, allCategories)
-                }
-                InsightRequest.SUBSCRIPTIONS -> unusedSubscriptions(repo.getAmortizationItemsForAi(), date)
-            }
-            return AiAgentTurn(AiChatMessageEntity(
-                role = ChatRole.ASSISTANT, content = answer, payloadType = ChatPayloadType.TEXT,
-                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true))
-            ), baseState)
-        }
         when (val pre = TurnPlanner.planPreTurn(
             userText = userText,
             hasImage = imageLocalPath != null,
@@ -241,7 +260,12 @@ class AiBookkeepingAgent internal constructor(
                 conversationState = baseState
             )
             is PreTurnDecision.OffTopic -> if (onlineProvider == null) return AiAgentTurn(
-                message = AiChatMessageEntity(role = ChatRole.ASSISTANT, content = pre.reply, payloadType = ChatPayloadType.TEXT),
+                message = AiChatMessageEntity(
+                    role = ChatRole.ASSISTANT,
+                    content = pre.reply,
+                    payloadType = ChatPayloadType.TEXT,
+                    payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localOnly = true))
+                ),
                 conversationState = baseState
             )
             PreTurnDecision.Harness -> {
@@ -312,12 +336,50 @@ class AiBookkeepingAgent internal constructor(
             PreTurnDecision.Continue -> Unit
         }
 
-        // 上一轮退款/报销列出多笔候选后，用户回复“1 / 第一笔 / 选第2个”承接登记。
+        // 消费变化与长期未用订阅洞察：在线 AI 开启时统一交由在线工具回路主导，仅离线（或在线未调工具兜底）走本地 SpendingInsights。
+        if (imageLocalPath == null) InsightRequest.parse(userText)?.let { request ->
+            if (onlineProvider != null) {
+                val harnessReply = callOnlineHarness()
+                if (harnessReply != null && !harnessReply.answeredWithoutTools) {
+                    return AiAgentTurn(
+                        message = harnessReply.message,
+                        conversationState = baseState,
+                        pendingHarnessConfirmation = harnessReply.pendingConfirmation
+                    )
+                }
+            }
+            val zone = ZoneId.of(zoneId)
+            val date = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            val answer = when (request) {
+                InsightRequest.SPENDING -> {
+                    val first = date.withDayOfMonth(1)
+                    val start = first.atStartOfDay(zone).toInstant().toEpochMilli()
+                    val previous = first.minusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                    val currentRows = BillLookup(start, nowMillis, false).load(repo)
+                    val priorRows = BillLookup(previous, start - 1, false).load(repo)
+                    "本月至今与上月整月对比\n" + spendingChange(currentRows, priorRows, allCategories)
+                }
+                InsightRequest.SUBSCRIPTIONS -> unusedSubscriptions(repo.getAmortizationItemsForAi(), date)
+            }
+            return AiAgentTurn(
+                AiChatMessageEntity(
+                    role = ChatRole.ASSISTANT,
+                    content = answer,
+                    payloadType = ChatPayloadType.TEXT,
+                    payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true))
+                ),
+                baseState
+            )
+        }
+
+        val hadPendingContext = baseState.pendingDraft != null ||
+            baseState.awaitingAccountCandidates.isNotEmpty()
+
+        // 上一轮离线退款/报销列出多笔候选后，用户回复“1 / 第一笔 / 选第2个”仅在离线模式承接本地 refundPrompt；
+        // 在线模式统一交由在线工具回路结合上下文承接，不在前置截胡。
         val refundSelection = RefundFlow.selectionIndex(userText)
-        if (imageLocalPath == null && refundSelection != null && chatSessionId > 0L) {
-            val lastAssistant = repo.getMessagesForSession(chatSessionId)
-                .lastOrNull { it.role == ChatRole.ASSISTANT }
-            val refundPrompt = lastAssistant?.let { AiMessageCodec.decodeTextMeta(it.payloadJson)?.refundPrompt }
+        if (onlineProvider == null && imageLocalPath == null && refundSelection != null && chatSessionId > 0L) {
+            val refundPrompt = RefundFlow.findLatestRefundPrompt(repo.getMessagesForSession(chatSessionId))
             if (refundPrompt != null) {
                 val refund = RefundFlow.handleSelection(
                     index = refundSelection,
@@ -335,9 +397,61 @@ class AiBookkeepingAgent internal constructor(
             }
         }
 
-        // 退款/报销：本机按金额、商户/商品关键词与日期匹配原支出，唯一命中直接登记可撤销冲减；
-        // 多笔候选、余额不足或无匹配只列候选澄清，不猜测、不计收入、不外发模型。
-        if (imageLocalPath == null && TurnPlanner.isRefundRequest(userText)) {
+        // 在线模式下，上一轮助手给出了候选列表或追问目标，本轮用户简短指代（如“第一笔”“35元那笔”）继续交由在线工具回路承接。
+        if (onlineProvider != null && !hadPendingContext && imageLocalPath == null &&
+            AiLedgerHarnessBridge.isFollowUpReference(userText, recentHistory)
+        ) {
+            val harnessReply = AiLedgerHarnessBridge.handle(
+                userText = userText,
+                repo = repo,
+                categories = activeCategories,
+                nowMillis = nowMillis,
+                zoneId = zoneId,
+                chatSessionId = chatSessionId,
+                onlineProvider = onlineProvider,
+                allowNetwork = allowNetwork,
+                accounts = accounts,
+                ledgers = ledgers,
+                platforms = platforms,
+                people = activePeople,
+                recentHistory = recentHistory,
+                sendScopes = sendScopes,
+                onProgress = onProgress
+            )
+            return AiAgentTurn(
+                message = harnessReply.message,
+                conversationState = baseState,
+                pendingHarnessConfirmation = harnessReply.pendingConfirmation
+            )
+        }
+
+        // 退款/报销：在线 AI 开启时统一交给在线工具回路结合会话上下文查原单并登记冲减（由执行层硬校验金额与可冲减余额）；
+        // 离线/未开启外部 AI 时走本地 RefundFlow 确定性匹配与登记。
+        if (!hadPendingContext && imageLocalPath == null && TurnPlanner.isRefundRequest(userText)) {
+            if (onlineProvider != null) {
+                val harnessReply = AiLedgerHarnessBridge.handle(
+                    userText = userText,
+                    repo = repo,
+                    categories = activeCategories,
+                    nowMillis = nowMillis,
+                    zoneId = zoneId,
+                    chatSessionId = chatSessionId,
+                    onlineProvider = onlineProvider,
+                    allowNetwork = allowNetwork,
+                    accounts = accounts,
+                    ledgers = ledgers,
+                    platforms = platforms,
+                    people = activePeople,
+                    recentHistory = recentHistory,
+                    sendScopes = sendScopes,
+                    onProgress = onProgress
+                )
+                return AiAgentTurn(
+                    message = harnessReply.message,
+                    conversationState = baseState,
+                    pendingHarnessConfirmation = harnessReply.pendingConfirmation
+                )
+            }
             val refund = RefundFlow.handle(
                 userText = userText,
                 repo = repo,
@@ -403,8 +517,6 @@ class AiBookkeepingAgent internal constructor(
         }
 
         // 资产与查账共用同一套工具调用。
-        val hadPendingContext = baseState.pendingDraft != null ||
-            baseState.awaitingAccountCandidates.isNotEmpty()
         val parsedAsset = TurnPlanner.planAssetSubscription(userText, hadPendingContext, today, accounts, activeCategories)
         if (parsedAsset != null && onlineProvider != null && !hadPendingContext) {
             val harnessReply = AiLedgerHarnessBridge.handle(
@@ -480,33 +592,50 @@ class AiBookkeepingAgent internal constructor(
             DialogueAction.ANSWER_QUERY -> {
                 val query = local.query!!
                 // 已配置在线模型时，所有查账默认交给 AI 数据库工具回路，不再由本地规则直接答。
-                if (onlineProvider != null) {
-                    val harnessReply = callOnlineHarness()
-                    if (harnessReply != null && !harnessReply.answeredWithoutTools) {
-                        return AiAgentTurn(
-                            message = harnessReply.message,
-                            conversationState = local.outcome.state,
-                            pendingHarnessConfirmation = harnessReply.pendingConfirmation
-                        )
-                    }
-                }
-                val reply = handleAnalysisQuery(
+                val harnessReply = if (onlineProvider != null) callOnlineHarness() else null
+                return resolveOnlineQueryTurn(
                     userText = userText,
-                    resumedQuery = baseState.pendingQuery != null,
-                    provider = onlineProvider,
-                    categories = allCategories,
-                    people = allPeople,
-                    recentHistory = recentHistory,
-                    queryContext = query,
-                    now = nowMillis,
-                    localOnly = !allowNetwork && !provider?.apiKey.isNullOrBlank(),
-                    onDelta = onAnalysisDelta,
-                    onProgress = onProgress,
-                    sendScopes = sendScopes
-                )
-                return AiAgentTurn(message = reply, conversationState = local.outcome.state)
+                    query = query,
+                    conversationState = local.outcome.state,
+                    harnessReply = harnessReply,
+                    hasOnlineProvider = onlineProvider != null,
+                    defaultLocalOnly = !allowNetwork && !provider?.apiKey.isNullOrBlank()
+                ) { useOnlineProvider, localOnly ->
+                    handleAnalysisQuery(
+                        userText = userText,
+                        resumedQuery = baseState.pendingQuery != null,
+                        provider = if (useOnlineProvider) onlineProvider else null,
+                        categories = allCategories,
+                        people = allPeople,
+                        recentHistory = recentHistory,
+                        queryContext = query,
+                        now = nowMillis,
+                        localOnly = localOnly,
+                        onDelta = onAnalysisDelta,
+                        onProgress = onProgress,
+                        sendScopes = sendScopes
+                    )
+                }
             }
             DialogueAction.UPDATE_DRAFT -> {
+                if (onlineProvider != null && !hadPendingContext) {
+                    return handleWriteWithProvider(
+                        userText = userText,
+                        imageLocalPath = null,
+                        provider = onlineProvider,
+                        categories = activeCategories,
+                        ledgers = ledgers,
+                        people = activePeople,
+                        platforms = platforms,
+                        accounts = accounts,
+                        recentHistory = recentHistory,
+                        baseState = baseState,
+                        localFallback = null,
+                        today = today,
+                        sendScopes = sendScopes,
+                        onProgress = onProgress
+                    )
+                }
                 val updated = local.updatedDraft!!
                 val message = AiChatMessageEntity(
                     role = ChatRole.ASSISTANT,
@@ -520,21 +649,22 @@ class AiBookkeepingAgent internal constructor(
                 )
             }
             DialogueAction.ASK_CLARIFICATION -> {
-                // 在线模型可用时，未带候选项上下文的查账澄清也默认由 AI 接管解释。
-                val queryClarification = local.outcome.state.pendingQuery == null &&
-                    (local.outcome.delegateToAi || IntentClassifier.classify(userText) == ParseIntent.QUERY)
-                if (queryClarification && onlineProvider != null) {
+                // 在线模型可用且无本地待补草稿上下文时，查账澄清（含 pendingQuery）统一交由在线工具回路接管。
+                val queryClarification = local.outcome.state.pendingQuery != null ||
+                    local.outcome.delegateToAi ||
+                    IntentClassifier.classify(userText) == ParseIntent.QUERY
+                if (queryClarification && onlineProvider != null && !hadPendingContext) {
                     val harnessReply = callOnlineHarness()
                     if (harnessReply != null && !harnessReply.answeredWithoutTools) {
                         return AiAgentTurn(
                             message = harnessReply.message,
-                            conversationState = local.outcome.state,
+                            conversationState = baseState.copy(pendingQuery = null),
                             pendingHarnessConfirmation = harnessReply.pendingConfirmation
                         )
                     }
                 }
-                // 在线 AI 优先：非上下文的本地澄清（如口语/残缺句）交给模型理解或拒答。
-                if (onlineProvider != null && !hadPendingContext && local.outcome.state.pendingQuery == null && !queryClarification) {
+                // 在线 AI 优先：无待补草稿上下文的本地澄清（如口语/残缺句）交给模型理解或拒答。
+                if (onlineProvider != null && !hadPendingContext && !queryClarification) {
                     return handleWriteWithProvider(
                         userText = userText,
                         imageLocalPath = null,
@@ -635,17 +765,13 @@ class AiBookkeepingAgent internal constructor(
 
         // 分析关键词兜底（例如“资产盘点”不含“多少/呢”，IntentClassifier 未判 QUERY）
         if (AiQueryHeuristics.isAnalysisIntent(userText)) {
-            var onlineQueryWithoutTools = false
-            if (onlineProvider != null) {
-                val harnessReply = callOnlineHarness()
-                if (harnessReply != null && !harnessReply.answeredWithoutTools) {
-                    return AiAgentTurn(
-                        message = harnessReply.message,
-                        conversationState = baseState,
-                        pendingHarnessConfirmation = harnessReply.pendingConfirmation
-                    )
-                }
-                onlineQueryWithoutTools = harnessReply?.answeredWithoutTools == true
+            val onlineHarnessReply = if (onlineProvider != null) callOnlineHarness() else null
+            if (onlineHarnessReply != null && !onlineHarnessReply.answeredWithoutTools) {
+                return AiAgentTurn(
+                    message = onlineHarnessReply.message,
+                    conversationState = baseState,
+                    pendingHarnessConfirmation = onlineHarnessReply.pendingConfirmation
+                )
             }
             val catalog = LocalConversation.buildCatalog(
                 categories = activeCategories,
@@ -669,24 +795,12 @@ class AiBookkeepingAgent internal constructor(
             )
             val clarification = resolution.needsClarification
             if (clarification != null) {
-                if (resolution.pendingQuery == null && onlineProvider != null && !onlineQueryWithoutTools) {
-                    val harnessReply = callOnlineHarness()
-                    if (harnessReply != null && !harnessReply.answeredWithoutTools) {
-                        return AiAgentTurn(
-                            message = harnessReply.message,
-                            conversationState = baseState,
-                            pendingHarnessConfirmation = harnessReply.pendingConfirmation
-                        )
-                    }
-                }
-                val message = AiChatMessageEntity(
-                    role = ChatRole.ASSISTANT,
-                    content = clarification,
-                    payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)),
-                    payloadType = ChatPayloadType.TEXT
+                return resolveOnlineClarificationTurn(
+                    clarification = clarification,
+                    pendingQuery = resolution.pendingQuery,
+                    baseState = baseState,
+                    harnessReply = onlineHarnessReply
                 )
-                val newState = resolution.pendingQuery?.let { baseState.copy(pendingQuery = it) } ?: baseState
-                return AiAgentTurn(message = message, conversationState = newState)
             }
             val query = resolution.query!!
             // 查询只读：保留待补草稿与待选账户，不清空用户未完成的输入
@@ -694,20 +808,28 @@ class AiBookkeepingAgent internal constructor(
                 lastQuery = query,
                 pendingQuery = null
             )
-            val reply = handleAnalysisQuery(
+            return resolveOnlineQueryTurn(
                 userText = userText,
-                provider = onlineProvider,
-                categories = allCategories,
-                people = allPeople,
-                recentHistory = recentHistory,
-                queryContext = query,
-                now = nowMillis,
-                localOnly = !allowNetwork && !provider?.apiKey.isNullOrBlank(),
-                onDelta = onAnalysisDelta,
-                onProgress = onProgress,
-                sendScopes = sendScopes
-            )
-            return AiAgentTurn(message = reply, conversationState = newState)
+                query = query,
+                conversationState = newState,
+                harnessReply = onlineHarnessReply,
+                hasOnlineProvider = onlineProvider != null,
+                defaultLocalOnly = !allowNetwork && !provider?.apiKey.isNullOrBlank()
+            ) { useOnlineProvider, localOnly ->
+                handleAnalysisQuery(
+                    userText = userText,
+                    provider = if (useOnlineProvider) onlineProvider else null,
+                    categories = allCategories,
+                    people = allPeople,
+                    recentHistory = recentHistory,
+                    queryContext = query,
+                    now = nowMillis,
+                    localOnly = localOnly,
+                    onDelta = onAnalysisDelta,
+                    onProgress = onProgress,
+                    sendScopes = sendScopes
+                )
+            }
         }
 
         if (TurnPlanner.isRefundRequest(userText)) {
@@ -1188,6 +1310,74 @@ class AiBookkeepingAgent internal constructor(
     companion object {
         internal fun looksLikeReceivedRefundOrReimbursement(text: String): Boolean =
             TurnPlanner.looksLikeReceivedRefundOrReimbursement(text)
+
+        /**
+         * 判断在在线只读查账轮次模型未调用工具（`answeredWithoutTools == true`）时，
+         * 是否需要退回纯本机确定性查账（`provider = null, localOnly = true`）：
+         * - 带具体筛选（`!query.focus.isEmpty`）或简单确定性查账（`BillLookup.isSimple`）：降级为纯本机查账，绝不二次请求在线模型；
+         * - 泛化复盘（无具体筛选且非简单查询）：若模型已返回非空回复则直接采用。
+         */
+        internal fun shouldFallbackToLocalDeterministicQuery(
+            userText: String,
+            query: QueryContext
+        ): Boolean = !query.focus.isEmpty || BillLookup.isSimple(userText, query)
+
+        internal suspend fun resolveOnlineQueryTurn(
+            userText: String,
+            query: QueryContext,
+            conversationState: ConversationState,
+            harnessReply: HarnessBridgeOutcome?,
+            hasOnlineProvider: Boolean,
+            defaultLocalOnly: Boolean,
+            fallbackLocalQuery: suspend (useOnlineProvider: Boolean, localOnly: Boolean) -> AiChatMessageEntity
+        ): AiAgentTurn {
+            if (harnessReply != null) {
+                if (!harnessReply.answeredWithoutTools) {
+                    return AiAgentTurn(
+                        message = harnessReply.message,
+                        conversationState = conversationState,
+                        pendingHarnessConfirmation = harnessReply.pendingConfirmation
+                    )
+                }
+                if (!shouldFallbackToLocalDeterministicQuery(userText, query) &&
+                    harnessReply.message.content.isNotBlank()
+                ) {
+                    return AiAgentTurn(
+                        message = harnessReply.message,
+                        conversationState = conversationState,
+                        pendingHarnessConfirmation = harnessReply.pendingConfirmation
+                    )
+                }
+                // 在线模型未调工具但属于聚焦/简单确定性查账：走纯本机确定性兜底，绝不发起第二次在线 HTTP 请求。
+                val reply = fallbackLocalQuery(false, true)
+                return AiAgentTurn(message = reply, conversationState = conversationState)
+            }
+            val reply = fallbackLocalQuery(hasOnlineProvider, defaultLocalOnly)
+            return AiAgentTurn(message = reply, conversationState = conversationState)
+        }
+
+        internal fun resolveOnlineClarificationTurn(
+            clarification: String,
+            pendingQuery: PendingQuery?,
+            baseState: ConversationState,
+            harnessReply: HarnessBridgeOutcome?
+        ): AiAgentTurn {
+            if (harnessReply?.answeredWithoutTools == true && harnessReply.message.content.isNotBlank()) {
+                return AiAgentTurn(
+                    message = harnessReply.message,
+                    conversationState = baseState,
+                    pendingHarnessConfirmation = harnessReply.pendingConfirmation
+                )
+            }
+            val message = AiChatMessageEntity(
+                role = ChatRole.ASSISTANT,
+                content = clarification,
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true)),
+                payloadType = ChatPayloadType.TEXT
+            )
+            val newState = pendingQuery?.let { baseState.copy(pendingQuery = it) } ?: baseState
+            return AiAgentTurn(message = message, conversationState = newState)
+        }
     }
 
 }

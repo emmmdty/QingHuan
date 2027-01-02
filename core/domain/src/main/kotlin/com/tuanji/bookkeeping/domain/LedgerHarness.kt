@@ -570,7 +570,8 @@ data class ManageAssetCommand(
     val startDateIso: String? = null,
     val categoryLabel: String = "",
     val accountLabel: String = "",
-    val autoRenew: Boolean = true,
+    val autoRenew: Boolean? = null,
+    val status: String? = null,
     val note: String = "",
     val snapshotEntries: Map<String, Long> = emptyMap(),
     val confirmationId: String? = null

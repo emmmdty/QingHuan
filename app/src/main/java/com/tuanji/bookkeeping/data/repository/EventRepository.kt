@@ -169,6 +169,14 @@ class EventRepository(
         draft: EventDraft,
         nowMillis: Long = System.currentTimeMillis()
     ): BookkeepingRepository.EventSaveResult = withContext(Dispatchers.IO) {
+        saveEventInTransaction(draft, nowMillis)
+    }
+
+    /** 事务内版本：不切换 Dispatcher，供 Room 事务内的 Harness 能力执行器直接复用当前事务线程。 */
+    internal suspend fun saveEventInTransaction(
+        draft: EventDraft,
+        nowMillis: Long = System.currentTimeMillis()
+    ): BookkeepingRepository.EventSaveResult {
         val validationError = EventAccounting.validateDraft(draft)
         require(validationError == null) { validationError ?: "活动草稿无效" }
         val categories = db.categoryDao().getAllCategories().associateBy { it.id }
@@ -181,7 +189,7 @@ class EventRepository(
                 "第 ${index + 1} 个项目根类型与分类不一致"
             }
         }
-        db.withTransaction {
+        return db.withTransaction {
             if (draft.id != 0L) {
                 return@withTransaction updateEventInTransaction(draft, nowMillis)
             }
@@ -661,7 +669,29 @@ class EventRepository(
         note: String = "",
         nowMillis: Long = System.currentTimeMillis()
     ): Long = withContext(Dispatchers.IO) {
-        db.withTransaction {
+        settleEventBalanceInTransaction(
+            eventId = eventId,
+            participantId = participantId,
+            amountCents = amountCents,
+            accountId = accountId,
+            occurredAtMillis = occurredAtMillis,
+            platformId = platformId,
+            note = note,
+            nowMillis = nowMillis
+        )
+    }
+
+    /** 事务内版本：不切换 Dispatcher，供 Room 事务内的 Harness 能力执行器直接复用当前事务线程。 */
+    internal suspend fun settleEventBalanceInTransaction(
+        eventId: Long,
+        participantId: Long,
+        amountCents: Long,
+        accountId: Long,
+        occurredAtMillis: Long = System.currentTimeMillis(),
+        platformId: Long? = null,
+        note: String = "",
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long = db.withTransaction {
             val event = db.eventDao().getWithDetailsById(eventId)
                 ?: throw IllegalStateException("活动不存在")
             require(event.event.deletedAtMillis == null) { "活动已在回收站，无法登记结算" }
@@ -736,7 +766,6 @@ class EventRepository(
             }
             db.eventDao().setPaymentLinkedTransaction(paymentId, txId)
             txId
-        }
     }
 
     /** 撤销一笔活动结算：删除结算支付记录与其关联的不计收支流水，往来按当前分摊重新推导。 */
@@ -763,6 +792,11 @@ class EventRepository(
     }
 
     suspend fun deleteEvent(eventId: Long, waiveUnsettled: Boolean = false) = withContext(Dispatchers.IO) {
+        deleteEventInTransaction(eventId, waiveUnsettled)
+    }
+
+    /** 事务内版本：不切换 Dispatcher，供 Room 事务内的 Harness 能力执行器直接复用当前事务线程。 */
+    internal suspend fun deleteEventInTransaction(eventId: Long, waiveUnsettled: Boolean = false) {
         db.withTransaction {
             val event = db.eventDao().getWithDetailsById(eventId)
                 ?: throw IllegalStateException("活动不存在")

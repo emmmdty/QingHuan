@@ -74,7 +74,6 @@ import com.tuanji.bookkeeping.domain.toDirectionOrNull
 import com.tuanji.bookkeeping.domain.toDraftOffsetKind
 import com.tuanji.bookkeeping.domain.toDraftRootType
 import com.tuanji.bookkeeping.runCatchingCancellable
-import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -104,11 +103,25 @@ internal interface LedgerHarnessGateway {
     suspend fun getAllCategories(): List<CategoryEntity>
     suspend fun getAllLedgers(): List<LedgerEntity>
     suspend fun getAllTransactionsIncludingDeleted(): List<TransactionWithDetails>
+    /** 仅查询未删除的活跃流水，默认回退至过滤全量接口以兼容已有内存测试网关。 */
+    suspend fun getAllActiveTransactionsWithDetails(): List<TransactionWithDetails> =
+        getAllTransactionsIncludingDeleted().filter { it.transaction.deletedAtMillis == null }
     /** 时间窗查询下推：优先走 SQL 范围索引，默认回退至内存筛选以兼容已有单测网关。 */
     suspend fun getTransactionsInRange(startMillis: Long, endMillis: Long): List<TransactionWithDetails> =
-        getAllTransactionsIncludingDeleted().filter {
+        getAllActiveTransactionsWithDetails().filter {
             it.transaction.deletedAtMillis == null &&
                 it.transaction.occurredAtMillis in startMillis..endMillis
+        }
+    /**
+     * 活跃账单多条件预筛选下推：
+     * - 生产 Room 网关覆写为单条 SQL 查询（始终排除回收站，并保留冲减沿用原支出属性语义）；
+     * - 默认实现保持对既有内存单测网关的兼容：起止时间齐全时走 [getTransactionsInRange]，否则走 [getAllActiveTransactionsWithDetails]。
+     */
+    suspend fun getActiveTransactionsFiltered(filter: LedgerQueryFilter): List<TransactionWithDetails> =
+        if (filter.startMillis != null && filter.endMillis != null) {
+            getTransactionsInRange(filter.startMillis!!, filter.endMillis!!)
+        } else {
+            getAllActiveTransactionsWithDetails()
         }
     suspend fun getTransactionWithDetailsByStableId(stableId: String): TransactionWithDetails?
     suspend fun getTransactionWithDetailsById(id: Long): TransactionWithDetails?
@@ -174,11 +187,45 @@ internal class RoomLedgerHarnessGateway(
     override suspend fun getAllTransactionsIncludingDeleted(): List<TransactionWithDetails> =
         db.transactionDao().getAllIncludingDeletedWithDetails()
 
+    override suspend fun getAllActiveTransactionsWithDetails(): List<TransactionWithDetails> =
+        db.transactionDao().getAllWithDetails()
+
     override suspend fun getTransactionsInRange(
         startMillis: Long,
         endMillis: Long
     ): List<TransactionWithDetails> =
-        db.transactionDao().observeWithDetailsInRange(startMillis, endMillis).first()
+        db.transactionDao().getWithDetailsInRange(startMillis, endMillis)
+
+    override suspend fun getActiveTransactionsFiltered(
+        filter: LedgerQueryFilter
+    ): List<TransactionWithDetails> {
+        val catIds = filter.categoryIds
+        if (catIds != null && catIds.isEmpty() && !filter.excludeCategories) {
+            return emptyList()
+        }
+        val (categoryFilterMode, sqlCategoryIds) = when {
+            catIds == null || catIds.isEmpty() || catIds.size > MAX_SQL_IN_CLAUSE_SIZE ->
+                0 to DUMMY_CATEGORY_IDS
+            filter.excludeCategories ->
+                2 to catIds.toList()
+            else ->
+                1 to catIds.toList()
+        }
+        return db.transactionDao().getActiveTransactionsFiltered(
+            startMillis = filter.startMillis ?: Long.MIN_VALUE,
+            endMillis = filter.endMillis ?: Long.MAX_VALUE,
+            includeEventChildren = filter.includeEventChildren,
+            rootType = filter.rootKind?.name,
+            categoryFilterMode = categoryFilterMode,
+            categoryIds = sqlCategoryIds,
+            ledgerId = filter.ledgerId,
+            paymentAccountId = filter.paymentAccountId,
+            platformId = filter.platformId,
+            personId = filter.personId,
+            minOriginalCents = filter.minOriginalCents,
+            maxOriginalCents = filter.maxOriginalCents
+        )
+    }
 
     override suspend fun getTransactionWithDetailsByStableId(stableId: String): TransactionWithDetails? {
         val tx = db.transactionDao().getByStableId(stableId) ?: return null
@@ -271,6 +318,11 @@ internal class RoomLedgerHarnessGateway(
     override suspend fun deleteStaleAttachmentFiles(paths: List<String>) {
         attachmentCleaner(paths)
     }
+
+    private companion object {
+        const val MAX_SQL_IN_CLAUSE_SIZE = 500
+        val DUMMY_CATEGORY_IDS = listOf(0L)
+    }
 }
 
 /**
@@ -326,8 +378,14 @@ internal class LocalLedgerHarnessExecutor(
             },
             clock = clock,
             zoneId = zoneId,
-            createTransactionForCommand = { session, command, draftId, payload ->
-                executeCreatePayload(session, command, draftId, payload)
+            runIdempotentWrite = { session, command, block ->
+                runCapabilityWriteTransaction(session, command, block)
+            },
+            runExternalIoIdempotentWrite = { session, command, block ->
+                runExternalIoCapabilityWrite(session, command, block)
+            },
+            runTemplateApply = { session, command, prepare ->
+                executeTemplateApply(session, command, prepare)
             }
         )
     }
@@ -365,13 +423,13 @@ internal class LocalLedgerHarnessExecutor(
             is UndoOperationCommand -> executeUndo(session, command)
             is PurgeTrashCommand -> executePurgeTrash(session, command)
             is RollbackCheckpointCommand -> executeRollbackCheckpoint(command)
-            is ManageCatalogCommand -> capabilityExecutor.executeCatalog(command)
-            is ManageAssetCommand -> capabilityExecutor.executeAsset(command)
-            is ManageRecurringCommand -> capabilityExecutor.executeRecurring(command)
+            is ManageCatalogCommand -> capabilityExecutor.executeCatalog(session, command)
+            is ManageAssetCommand -> capabilityExecutor.executeAsset(session, command)
+            is ManageRecurringCommand -> capabilityExecutor.executeRecurring(session, command)
             is ManageTemplateCommand -> capabilityExecutor.executeTemplate(session, command)
-            is ManageEventCommand -> capabilityExecutor.executeEvent(command)
-            is ManageMemoryCommand -> capabilityExecutor.executeMemory(command)
-            is CreateCheckpointCommand -> capabilityExecutor.executeCreateCheckpoint(command)
+            is ManageEventCommand -> capabilityExecutor.executeEvent(session, command)
+            is ManageMemoryCommand -> capabilityExecutor.executeMemory(session, command)
+            is CreateCheckpointCommand -> capabilityExecutor.executeCreateCheckpoint(session, command)
             is RunSelfCheckCommand -> capabilityExecutor.executeRunSelfCheck(command)
             is ReconcileCommand -> capabilityExecutor.executeReconcile(command)
             is ImportCsvCommand -> rejected(
@@ -390,22 +448,17 @@ internal class LocalLedgerHarnessExecutor(
     ): LedgerToolResult {
         val categories = gateway.getAllCategories().associateBy { it.id }
         val filter = command.filter
-        val usedRangeQuery = filter.startMillis != null && filter.endMillis != null
-        val allRows = if (usedRangeQuery) {
-            gateway.getTransactionsInRange(filter.startMillis!!, filter.endMillis!!)
-        } else {
-            gateway.getAllTransactionsIncludingDeleted()
-        }
-        val activeRows = allRows.filter { it.transaction.deletedAtMillis == null }
-        val byId = allRows.associateByTo(mutableMapOf()) { it.transaction.id }
-        if (usedRangeQuery) {
-            val missingTargetIds = activeRows
-                .mapNotNull { it.transaction.offsetTargetId }
-                .filter { it !in byId }
-                .distinct()
-            for (targetId in missingTargetIds) {
-                gateway.getTransactionWithDetailsById(targetId)?.let { byId[targetId] = it }
-            }
+        val hasDateBound = filter.startMillis != null || filter.endMillis != null
+        val loadedRows = gateway.getActiveTransactionsFiltered(filter)
+        val activeRows = loadedRows.filter { it.transaction.deletedAtMillis == null }
+        val byId = loadedRows.associateByTo(mutableMapOf()) { it.transaction.id }
+        // 冲减单若命中查询窗/筛选条件但其原支出落在窗外，必须回补原支出到 byId，保证 matchesFilter 与 rowDigest 语义一致
+        val missingTargetIds = activeRows
+            .mapNotNull { it.transaction.offsetTargetId }
+            .filter { it !in byId }
+            .distinct()
+        for (targetId in missingTargetIds) {
+            gateway.getTransactionWithDetailsById(targetId)?.let { byId[targetId] = it }
         }
         val activeOffsetsByTarget = activeRows
             .filter { it.transaction.offsetTargetId != null }
@@ -415,16 +468,25 @@ internal class LocalLedgerHarnessExecutor(
             .filter { matchesFilter(it, command.filter, byId) }
             .sortedWith(compareByDescending<TransactionWithDetails> { it.transaction.occurredAtMillis }.thenByDescending { it.transaction.id })
 
+        // includeOffsets = false 仅隐藏列表中的冲减明细，聚合净额与分类桶必须继续扣减命中的有效冲减
+        val aggregateMatched = if (command.filter.includeOffsets) {
+            matched
+        } else {
+            val aggregateFilter = command.filter.copy(includeOffsets = true)
+            activeRows.filter { matchesFilter(it, aggregateFilter, byId) }
+        }
+
         val originals = matched.filterNot { LedgerMath.isOffset(it.transaction) }
         val offsets = matched.filter { LedgerMath.isOffset(it.transaction) }
+        val aggregateOffsets = aggregateMatched.filter { LedgerMath.isOffset(it.transaction) }
         val scopeLabel = buildScopeLabel(command.filter, categories)
-        val summary = LedgerMath.summarize(matched.map { it.transaction })
+        val summary = LedgerMath.summarize(aggregateMatched.map { it.transaction })
         val netAmountCents = when (command.filter.rootKind) {
             LedgerRootKind.INCOME -> summary.incomeCents
-            LedgerRootKind.EXCLUDED -> matched.sumOf { it.transaction.amountCents }
+            LedgerRootKind.EXCLUDED -> aggregateMatched.sumOf { it.transaction.amountCents }
             LedgerRootKind.EXPENSE, null -> summary.netExpenseCents
         }
-        val buckets = buildCategoryBuckets(matched, categories, command.filter.rootKind)
+        val buckets = buildCategoryBuckets(aggregateMatched, categories, command.filter.rootKind)
 
         val resolvedMode = when (command.mode) {
             LedgerQueryMode.AUTO -> when {
@@ -435,8 +497,8 @@ internal class LocalLedgerHarnessExecutor(
             else -> command.mode
         }
 
-        // 时间窗下推查询需要输出 rowDigest 时，补齐窗外有效冲减以保证与 computeSingleDigest 摘要一致
-        if (usedRangeQuery && (resolvedMode == LedgerQueryMode.CANDIDATE_ROWS || resolvedMode == LedgerQueryMode.SNAPSHOT_SUMMARY)) {
+        // 带时间边界的下推查询需要输出 rowDigest 时，补齐窗外有效冲减以保证与 computeSingleDigest 摘要一致
+        if (hasDateBound && (resolvedMode == LedgerQueryMode.CANDIDATE_ROWS || resolvedMode == LedgerQueryMode.SNAPSHOT_SUMMARY)) {
             for (orig in originals) {
                 val fullOffsets = gateway.getActiveOffsetsForTarget(orig.transaction.id)
                 if (fullOffsets.isNotEmpty()) {
@@ -450,7 +512,7 @@ internal class LocalLedgerHarnessExecutor(
             LedgerQueryMode.AGGREGATE_ONLY -> LedgerQueryPayload.Aggregate(
                 scopeLabel = scopeLabel,
                 matchedOriginalCount = originals.size,
-                matchedOffsetCount = offsets.size,
+                matchedOffsetCount = aggregateOffsets.size,
                 netAmountCents = netAmountCents,
                 buckets = buckets
             )
@@ -478,7 +540,7 @@ internal class LocalLedgerHarnessExecutor(
                     LedgerQueryPayload.Aggregate(
                         scopeLabel = scopeLabel,
                         matchedOriginalCount = originals.size,
-                        matchedOffsetCount = offsets.size,
+                        matchedOffsetCount = aggregateOffsets.size,
                         netAmountCents = netAmountCents,
                         buckets = buckets
                     )
@@ -581,138 +643,179 @@ internal class LocalLedgerHarnessExecutor(
         payload: TransactionCreatePayload
     ): LedgerToolResult {
         return runWriteTransaction(session, command) { now ->
-            val offsetDetails = payload.offsetTargetStableId?.let { targetUid ->
-                gateway.getTransactionWithDetailsByStableId(targetUid)
-                    ?: return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "OFFSET_TARGET_NOT_FOUND", "关联的原支出不存在：$targetUid")
-                    )
-            }
-            val offsetTarget = offsetDetails?.transaction
-            if (offsetTarget != null) {
-                if (offsetTarget.deletedAtMillis != null) {
-                    return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "OFFSET_TARGET_DELETED", "关联的原支出已删除，无法冲减")
-                    )
-                }
-                if (offsetTarget.rootType != RootType.EXPENSE || offsetTarget.offsetTargetId != null || offsetTarget.eventId != null) {
-                    return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "OFFSET_TARGET_INVALID", "只能对普通支出做退款/报销冲减")
-                    )
-                }
-                val offsetSum = gateway.getActiveOffsetsForTarget(offsetTarget.id).sumOf { it.transaction.amountCents }
-                val remaining = offsetTarget.amountCents - offsetSum
-                if (payload.amountCents > remaining) {
-                    return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "OFFSET_EXCEEDS_REMAINING", "冲减金额超过可冲减余额 ${FormatUtils.formatYuan(remaining)}")
-                    )
-                }
-            }
-            val offsetKind = if (offsetTarget != null) {
-                if (payload.offsetKind == "REIMBURSEMENT") {
-                    com.tuanji.bookkeeping.core.model.DraftOffsetKind.REIMBURSEMENT
-                } else {
-                    com.tuanji.bookkeeping.core.model.DraftOffsetKind.REFUND
-                }
-            } else null
-            val rootType = payload.rootKind.toDraftRootType()
-            val categories = gateway.getAllCategories().associateBy { it.id }
-            val effectiveCategoryId = offsetTarget?.categoryId ?: payload.categoryId
-            val categoryAssignment = if (effectiveCategoryId == null || PendingCategories.isPendingCategoryId(effectiveCategoryId)) {
-                CategoryAssignment.Pending(rootType)
-            } else {
-                val cat = categories[effectiveCategoryId]
-                    ?: return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "INVALID_CATEGORY", "分类不存在：$effectiveCategoryId")
-                    )
-                // 冲减必须沿用原支出分类；即使该历史分类已归档也允许登记冲减。
-                if (cat.isArchived && offsetTarget == null) {
-                    return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "ARCHIVED_CATEGORY", "分类「${cat.name}」已归档，不能用于新账单")
-                    )
-                }
-                if (cat.rootType.toDraftRootType() != rootType) {
-                    return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "CATEGORY_ROOT_MISMATCH", "分类「${cat.name}」与收支类型不匹配")
-                    )
-                }
-                CategoryAssignment.Resolved(cat.id)
-            }
-            val ledgers = gateway.getAllLedgers().filterNot { it.isArchived }
-            val targetLedgerIds = offsetDetails?.ledgers?.map { it.id }.orEmpty()
-            val effectiveLedgerIds = (if (offsetTarget != null) targetLedgerIds else emptyList())
-                .ifEmpty { payload.ledgerIds }
-                .ifEmpty { listOfNotNull(ledgers.firstOrNull { it.isDefault }?.id ?: ledgers.firstOrNull()?.id) }
-            val effectiveMerchant = offsetTarget?.merchant ?: payload.merchant
-            val effectivePlatformId = if (offsetTarget != null) offsetTarget.platformId else payload.platformId
-            val effectiveAccountId = if (offsetTarget != null) payload.paymentAccountId ?: offsetTarget.paymentAccountId else payload.paymentAccountId
-            val effectivePersonId = if (offsetTarget != null) offsetTarget.personId else payload.personId
-            val draftTime = toDraftTime(payload.occurredAtMillis, payload.timePrecision, zoneId())
-            val draft = TransactionDraft(
-                draftId = DraftId(draftId),
-                source = DraftSource.AI_TEXT,
-                status = DraftStatus.CONFIRMED,
-                occurredAt = draftTime,
-                amountCents = FieldEvidence(payload.amountCents, EvidenceSource.USER_EXPLICIT),
-                rootType = FieldEvidence(rootType, EvidenceSource.USER_EXPLICIT),
-                direction = FieldEvidence(rootType.toDirectionOrNull(), EvidenceSource.USER_EXPLICIT),
-                category = FieldEvidence(categoryAssignment, EvidenceSource.USER_EXPLICIT),
-                ledgerIds = FieldEvidence(effectiveLedgerIds, EvidenceSource.USER_EXPLICIT),
-                merchant = FieldEvidence(effectiveMerchant, EvidenceSource.USER_EXPLICIT),
-                platformId = FieldEvidence(effectivePlatformId, EvidenceSource.USER_EXPLICIT),
-                paymentAccountId = FieldEvidence(effectiveAccountId, EvidenceSource.USER_EXPLICIT),
-                personId = FieldEvidence(effectivePersonId, EvidenceSource.USER_EXPLICIT),
-                note = payload.note,
-                offsetTargetId = offsetTarget?.id,
-                offsetKind = offsetKind,
-                transferAccountId = payload.transferAccountId,
-                sourceDraftId = draftId,
-                createdByAi = true,
-                createdAtMillis = now,
-                updatedAtMillis = now
+            createTransactionInTransaction(
+                command = command,
+                draftId = draftId,
+                payload = payload,
+                now = now
             )
+        }
+    }
 
-            val savedId = gateway.persistDraftInTransaction(draft, now)
-            val savedDetails = requireNotNull(gateway.getTransactionWithDetailsById(savedId)) {
-                "新建账单写入后无法回读"
+    private suspend fun executeTemplateApply(
+        session: LedgerHarnessSession,
+        command: ManageTemplateCommand,
+        prepare: suspend (nowMillis: Long) -> TemplateApplyPreparation
+    ): LedgerToolResult {
+        return runCapabilityWriteTransactionOutcome(session, command) { now ->
+            when (val prep = prepare(now)) {
+                is TemplateApplyPreparation.Rejected -> TransactionOutcome.Direct(prep.result)
+                is TemplateApplyPreparation.Ready -> createTransactionInTransaction(
+                    command = command,
+                    draftId = prep.draftId,
+                    payload = prep.payload,
+                    now = now,
+                    onAfterPersist = prep.onAfterPersist,
+                    messageOverride = prep.successMessage
+                )
             }
-            val afterDigest = computeSingleDigest(savedDetails)
-            val undoToken = "undo_${idGenerator()}"
-            val offsetLabel = if (offsetKind == com.tuanji.bookkeeping.core.model.DraftOffsetKind.REIMBURSEMENT) "报销" else "退款"
-            val result = LedgerToolResult(
-                operationId = command.operationId,
-                tool = command.tool,
-                status = LedgerToolStatus.SUCCEEDED,
-                changes = listOf(
-                    LedgerChange(
-                        entityType = "transaction",
-                        entityId = savedDetails.transaction.stableId,
-                        beforeDigest = null,
-                        afterDigest = afterDigest,
-                        summary = if (offsetTarget != null) {
-                            "登记${offsetLabel}冲减 ${savedDetails.transaction.merchant.ifBlank { "未命名" }}"
-                        } else {
-                            "新建账单 ${savedDetails.transaction.merchant.ifBlank { "未命名" }}"
-                        }
-                    )
-                ),
-                undoToken = undoToken,
-                message = if (offsetTarget != null) {
-                    "已登记${offsetLabel}冲减 ${FormatUtils.formatYuan(savedDetails.transaction.amountCents)}，关联原支出 ${FormatUtils.formatFullDate(offsetTarget.occurredAtMillis)} ${offsetTarget.merchant.ifBlank { "未命名" }}"
-                } else {
-                    "已新建 1 笔账单"
-                }
-            )
-            val undoPayload = UndoOperationPayload(
-                kind = UndoPayloadKind.CREATED_TRANSACTIONS,
-                items = listOf(
-                    UndoItemRecord(
-                        stableId = savedDetails.transaction.stableId,
-                        expectedAfterDigest = afterDigest
+        }
+    }
+
+    private suspend fun createTransactionInTransaction(
+        command: LedgerToolCommand,
+        draftId: String,
+        payload: TransactionCreatePayload,
+        now: Long,
+        onAfterPersist: (suspend () -> Unit)? = null,
+        messageOverride: String? = null
+    ): TransactionOutcome {
+        val offsetDetails = payload.offsetTargetStableId?.let { targetUid ->
+            gateway.getTransactionWithDetailsByStableId(targetUid)
+                ?: return TransactionOutcome.Direct(
+                    rejected(command, "OFFSET_TARGET_NOT_FOUND", "关联的原支出不存在：$targetUid")
+                )
+        }
+        val offsetTarget = offsetDetails?.transaction
+        if (offsetTarget != null) {
+            if (offsetTarget.deletedAtMillis != null) {
+                return TransactionOutcome.Direct(
+                    rejected(command, "OFFSET_TARGET_DELETED", "关联的原支出已删除，无法冲减")
+                )
+            }
+            if (offsetTarget.rootType != RootType.EXPENSE || offsetTarget.offsetTargetId != null || offsetTarget.eventId != null) {
+                return TransactionOutcome.Direct(
+                    rejected(command, "OFFSET_TARGET_INVALID", "只能对普通支出做退款/报销冲减")
+                )
+            }
+            val offsetSum = gateway.getActiveOffsetsForTarget(offsetTarget.id).sumOf { it.transaction.amountCents }
+            val remaining = offsetTarget.amountCents - offsetSum
+            if (payload.amountCents > remaining) {
+                return TransactionOutcome.Direct(
+                    rejected(command, "OFFSET_EXCEEDS_REMAINING", "冲减金额超过可冲减余额 ${FormatUtils.formatYuan(remaining)}")
+                )
+            }
+        }
+        val offsetKind = if (offsetTarget != null) {
+            parseOffsetKindOrNull(payload.offsetKind)
+                ?: return TransactionOutcome.Direct(
+                    rejected(
+                        command,
+                        "INVALID_ARGUMENT",
+                        "不支持的冲减类型「${payload.offsetKind}」，仅支持 REFUND 或 REIMBURSEMENT。"
                     )
                 )
-            )
-            TransactionOutcome.Committed(result, undoToken, undoPayload)
+        } else null
+        val rootType = payload.rootKind.toDraftRootType()
+        val categories = gateway.getAllCategories().associateBy { it.id }
+        val effectiveCategoryId = offsetTarget?.categoryId ?: payload.categoryId
+        val categoryAssignment = if (effectiveCategoryId == null || PendingCategories.isPendingCategoryId(effectiveCategoryId)) {
+            CategoryAssignment.Pending(rootType)
+        } else {
+            val cat = categories[effectiveCategoryId]
+                ?: return TransactionOutcome.Direct(
+                    rejected(command, "INVALID_CATEGORY", "分类不存在：$effectiveCategoryId")
+                )
+            // 冲减必须沿用原支出分类；即使该历史分类已归档也允许登记冲减。
+            if (cat.isArchived && offsetTarget == null) {
+                return TransactionOutcome.Direct(
+                    rejected(command, "ARCHIVED_CATEGORY", "分类「${cat.name}」已归档，不能用于新账单")
+                )
+            }
+            if (cat.rootType.toDraftRootType() != rootType) {
+                return TransactionOutcome.Direct(
+                    rejected(command, "CATEGORY_ROOT_MISMATCH", "分类「${cat.name}」与收支类型不匹配")
+                )
+            }
+            CategoryAssignment.Resolved(cat.id)
         }
+        val ledgers = gateway.getAllLedgers().filterNot { it.isArchived }
+        val targetLedgerIds = offsetDetails?.ledgers?.map { it.id }.orEmpty()
+        val effectiveLedgerIds = (if (offsetTarget != null) targetLedgerIds else emptyList())
+            .ifEmpty { payload.ledgerIds }
+            .ifEmpty { listOfNotNull(ledgers.firstOrNull { it.isDefault }?.id ?: ledgers.firstOrNull()?.id) }
+        val effectiveMerchant = offsetTarget?.merchant ?: payload.merchant
+        val effectivePlatformId = if (offsetTarget != null) offsetTarget.platformId else payload.platformId
+        val effectiveAccountId = if (offsetTarget != null) payload.paymentAccountId ?: offsetTarget.paymentAccountId else payload.paymentAccountId
+        val effectivePersonId = if (offsetTarget != null) offsetTarget.personId else payload.personId
+        val draftTime = toDraftTime(payload.occurredAtMillis, payload.timePrecision, zoneId())
+        val draft = TransactionDraft(
+            draftId = DraftId(draftId),
+            source = DraftSource.AI_TEXT,
+            status = DraftStatus.CONFIRMED,
+            occurredAt = draftTime,
+            amountCents = FieldEvidence(payload.amountCents, EvidenceSource.USER_EXPLICIT),
+            rootType = FieldEvidence(rootType, EvidenceSource.USER_EXPLICIT),
+            direction = FieldEvidence(rootType.toDirectionOrNull(), EvidenceSource.USER_EXPLICIT),
+            category = FieldEvidence(categoryAssignment, EvidenceSource.USER_EXPLICIT),
+            ledgerIds = FieldEvidence(effectiveLedgerIds, EvidenceSource.USER_EXPLICIT),
+            merchant = FieldEvidence(effectiveMerchant, EvidenceSource.USER_EXPLICIT),
+            platformId = FieldEvidence(effectivePlatformId, EvidenceSource.USER_EXPLICIT),
+            paymentAccountId = FieldEvidence(effectiveAccountId, EvidenceSource.USER_EXPLICIT),
+            personId = FieldEvidence(effectivePersonId, EvidenceSource.USER_EXPLICIT),
+            note = payload.note,
+            offsetTargetId = offsetTarget?.id,
+            offsetKind = offsetKind,
+            transferAccountId = payload.transferAccountId,
+            sourceDraftId = draftId,
+            createdByAi = true,
+            createdAtMillis = now,
+            updatedAtMillis = now
+        )
+
+        val savedId = gateway.persistDraftInTransaction(draft, now)
+        onAfterPersist?.invoke()
+        val savedDetails = requireNotNull(gateway.getTransactionWithDetailsById(savedId)) {
+            "新建账单写入后无法回读"
+        }
+        val afterDigest = computeSingleDigest(savedDetails)
+        val undoToken = "undo_${idGenerator()}"
+        val offsetLabel = if (offsetKind == com.tuanji.bookkeeping.core.model.DraftOffsetKind.REIMBURSEMENT) "报销" else "退款"
+        val defaultMessage = if (offsetTarget != null) {
+            "已登记${offsetLabel}冲减 ${FormatUtils.formatYuan(savedDetails.transaction.amountCents)}，关联原支出 ${FormatUtils.formatFullDate(offsetTarget.occurredAtMillis)} ${offsetTarget.merchant.ifBlank { "未命名" }}"
+        } else {
+            "已新建 1 笔账单"
+        }
+        val result = LedgerToolResult(
+            operationId = command.operationId,
+            tool = command.tool,
+            status = LedgerToolStatus.SUCCEEDED,
+            changes = listOf(
+                LedgerChange(
+                    entityType = "transaction",
+                    entityId = savedDetails.transaction.stableId,
+                    beforeDigest = null,
+                    afterDigest = afterDigest,
+                    summary = if (offsetTarget != null) {
+                        "登记${offsetLabel}冲减 ${savedDetails.transaction.merchant.ifBlank { "未命名" }}"
+                    } else {
+                        "新建账单 ${savedDetails.transaction.merchant.ifBlank { "未命名" }}"
+                    }
+                )
+            ),
+            undoToken = undoToken,
+            message = messageOverride ?: defaultMessage
+        )
+        val undoPayload = UndoOperationPayload(
+            kind = UndoPayloadKind.CREATED_TRANSACTIONS,
+            items = listOf(
+                UndoItemRecord(
+                    stableId = savedDetails.transaction.stableId,
+                    expectedAfterDigest = afterDigest
+                )
+            )
+        )
+        return TransactionOutcome.Committed(result, undoToken, undoPayload)
     }
 
     // === 单笔与批量修改（核心闭环） ===
@@ -797,9 +900,19 @@ internal class LocalLedgerHarnessExecutor(
                         rejected(command, "EVENT_CHILD_FORBIDDEN", "活动子账单不能通过普通批量命令修改：${tx.stableId}")
                     )
                 }
-                if (tx.offsetTargetId != null && targetCategory != null) {
+                val modifiesInheritedOffsetDimension =
+                    patch.categoryId !is FieldUpdate.Unchanged ||
+                        patch.merchant !is FieldUpdate.Unchanged ||
+                        patch.platformId !is FieldUpdate.Unchanged ||
+                        patch.personId !is FieldUpdate.Unchanged ||
+                        patch.ledgerIds !is FieldUpdate.Unchanged
+                if (tx.offsetTargetId != null && modifiesInheritedOffsetDimension) {
                     return@runWriteTransaction TransactionOutcome.Direct(
-                        rejected(command, "OFFSET_DIMENSION_READONLY", "冲减单分类随原支出自动同步，请修改原支出：${tx.stableId}")
+                        rejected(
+                            command,
+                            "OFFSET_DIMENSION_READONLY",
+                            "冲减单的分类、商户、消费平台、关联人与账本随原支出自动同步，请修改原支出：${tx.stableId}"
+                        )
                     )
                 }
                 if (targetCategory != null && targetCategory.rootType != tx.rootType) {
@@ -986,9 +1099,13 @@ internal class LocalLedgerHarnessExecutor(
         command: RestoreTransactionCommand
     ): LedgerToolResult {
         return runWriteTransaction(session, command) { _ ->
-            val changes = mutableListOf<LedgerChange>()
-            val undoItems = mutableListOf<UndoItemRecord>()
+            // 第一阶段：完整预检全部目标，任何校验不通过均在零写入前返回，避免 Room 部分提交。
+            data class PreparedRestore(
+                val details: TransactionWithDetails,
+                val beforeDigest: String
+            )
 
+            val prepared = mutableListOf<PreparedRestore>()
             for (stableId in command.stableIds) {
                 val details = gateway.getTransactionWithDetailsByStableId(stableId)
                     ?: return@runWriteTransaction TransactionOutcome.Direct(
@@ -999,22 +1116,87 @@ internal class LocalLedgerHarnessExecutor(
                         rejected(command, "NOT_IN_TRASH", "账单不在回收站中：$stableId")
                     )
                 }
-                val beforeDigest = computeSingleDigest(details)
-                gateway.restoreInTransaction(details.transaction.id)
-                val reloaded = requireNotNull(gateway.getTransactionWithDetailsById(details.transaction.id))
-                val afterDigest = computeSingleDigest(reloaded)
-                changes += LedgerChange(
-                    entityType = "transaction",
-                    entityId = stableId,
-                    beforeDigest = beforeDigest,
-                    afterDigest = afterDigest,
-                    summary = "从回收站恢复"
-                )
-                undoItems += UndoItemRecord(
-                    stableId = stableId,
-                    expectedAfterDigest = afterDigest
+                if (details.transaction.eventId != null) {
+                    return@runWriteTransaction TransactionOutcome.Direct(
+                        rejected(command, "EVENT_CHILD_FORBIDDEN", "活动账单需在回收站中整笔恢复活动：$stableId")
+                    )
+                }
+                prepared += PreparedRestore(
+                    details = details,
+                    beforeDigest = computeSingleDigest(details)
                 )
             }
+
+            val restoringById = prepared.associateBy { it.details.transaction.id }
+            val restoringOffsetsByTarget = prepared
+                .map { it.details }
+                .filter { it.transaction.offsetTargetId != null }
+                .groupBy { it.transaction.offsetTargetId!! }
+
+            for ((targetId, restoringOffsets) in restoringOffsetsByTarget) {
+                val targetDetails = restoringById[targetId]?.details
+                    ?: gateway.getTransactionWithDetailsById(targetId)
+                val target = targetDetails?.transaction
+                val targetWillBeActive = target != null &&
+                    (target.deletedAtMillis == null || target.id in restoringById)
+                if (target == null || !targetWillBeActive ||
+                    target.offsetTargetId != null || target.rootType != RootType.EXPENSE || target.eventId != null
+                ) {
+                    return@runWriteTransaction TransactionOutcome.Direct(
+                        rejected(
+                            command,
+                            "OFFSET_TARGET_INVALID",
+                            "冲减对应的原支出不在有效账单中，无法恢复：${restoringOffsets.first().transaction.stableId}"
+                        )
+                    )
+                }
+                val existingActiveSum = gateway.getActiveOffsetsForTarget(targetId)
+                    .sumOf { it.transaction.amountCents }
+                val restoringSum = restoringOffsets.sumOf { it.transaction.amountCents }
+                if (existingActiveSum + restoringSum > target.amountCents) {
+                    val remaining = (target.amountCents - existingActiveSum).coerceAtLeast(0L)
+                    return@runWriteTransaction TransactionOutcome.Direct(
+                        rejected(
+                            command,
+                            "OFFSET_EXCEEDS_REMAINING",
+                            "恢复后冲减合计将超过原支出可冲减余额 ${FormatUtils.formatYuan(remaining)}"
+                        )
+                    )
+                }
+            }
+
+            // 第二阶段：先恢复原单再恢复冲减单，确保依赖约束满足；全部恢复后再计算最终行摘要。
+            val restoreOrder = prepared.sortedBy { if (it.details.transaction.offsetTargetId == null) 0 else 1 }
+            for (item in restoreOrder) {
+                gateway.restoreInTransaction(item.details.transaction.id)
+            }
+
+            val afterDigestsByStableId = LinkedHashMap<String, String>(prepared.size)
+            for (item in prepared) {
+                val reloaded = requireNotNull(gateway.getTransactionWithDetailsById(item.details.transaction.id))
+                afterDigestsByStableId[item.details.transaction.stableId] = computeSingleDigest(reloaded)
+            }
+
+            val changes = prepared.map { item ->
+                val stableId = item.details.transaction.stableId
+                LedgerChange(
+                    entityType = "transaction",
+                    entityId = stableId,
+                    beforeDigest = item.beforeDigest,
+                    afterDigest = afterDigestsByStableId.getValue(stableId),
+                    summary = "从回收站恢复"
+                )
+            }
+            // 撤销恢复时按“先删冲减、再删原单”排序，避免触发“请先删除冲减记录”约束
+            val undoItems = prepared
+                .sortedBy { if (it.details.transaction.offsetTargetId != null) 0 else 1 }
+                .map { item ->
+                    val stableId = item.details.transaction.stableId
+                    UndoItemRecord(
+                        stableId = stableId,
+                        expectedAfterDigest = afterDigestsByStableId.getValue(stableId)
+                    )
+                }
 
             val undoToken = "undo_${idGenerator()}"
             val result = LedgerToolResult(
@@ -1185,6 +1367,20 @@ internal class LocalLedgerHarnessExecutor(
         session: LedgerHarnessSession,
         command: PurgeTrashCommand
     ): LedgerToolResult {
+        // 先查幂等表：同 operationId 重试时直接回放原结果，避免因确认凭证已消费而误报 INVALID_CONFIRMATION
+        val existing = gateway.findOperation(command.operationId)
+        if (existing != null) {
+            if (existing.tool != command.tool.name) {
+                return rejected(
+                    command,
+                    "OPERATION_ID_CONFLICT",
+                    "operationId 已被其他命令占用：${command.operationId}"
+                )
+            }
+            if (existing.status == LedgerToolStatus.SUCCEEDED.name) {
+                return decodeReplayResult(existing.resultJson)
+            }
+        }
         val scopeKey = if (command.purgeAll) "ALL" else command.stableIds.sorted().joinToString(",")
         val confirmationId = command.confirmationId
         if (confirmationId == null) {
@@ -1280,6 +1476,123 @@ internal class LocalLedgerHarnessExecutor(
             val undoToken: String?,
             val undoPayload: UndoOperationPayload?
         ) : TransactionOutcome
+    }
+
+    /**
+     * 含磁盘 I/O 的幂等能力写（如安全检查点）：
+     * 先查幂等表直接回放；仅新操作在事务外执行磁盘 I/O，再短事务写入 harness_operations，避免事务锁跨磁盘 I/O。
+     */
+    private suspend fun runExternalIoCapabilityWrite(
+        session: LedgerHarnessSession,
+        command: LedgerToolCommand,
+        block: suspend () -> LedgerToolResult
+    ): LedgerToolResult {
+        val existing = gateway.findOperation(command.operationId)
+        if (existing != null) {
+            if (existing.tool != command.tool.name) {
+                return rejected(
+                    command,
+                    "OPERATION_ID_CONFLICT",
+                    "operationId 已被其他命令占用：${command.operationId}"
+                )
+            }
+            if (existing.status == LedgerToolStatus.SUCCEEDED.name) {
+                return decodeReplayResult(existing.resultJson)
+            }
+        }
+        val ioResult = runCatchingCancellable { block() }.getOrElse { ex ->
+            return when (ex) {
+                is IllegalArgumentException, is IllegalStateException -> rejected(
+                    command,
+                    "DOMAIN_REJECTED",
+                    ex.message?.takeIf { it.isNotBlank() } ?: "参数或当前状态不满足业务约束。"
+                )
+                else -> LedgerToolResult(
+                    operationId = command.operationId,
+                    tool = command.tool,
+                    status = LedgerToolStatus.FAILED,
+                    errorCode = "EXECUTION_FAILED",
+                    message = ex.message?.takeIf { it.isNotBlank() } ?: "执行失败。"
+                )
+            }
+        }
+        if (ioResult.status != LedgerToolStatus.SUCCEEDED) return ioResult
+        return runCapabilityWriteTransaction(session, command) { ioResult }
+    }
+
+    private suspend fun runCapabilityWriteTransaction(
+        session: LedgerHarnessSession,
+        command: LedgerToolCommand,
+        block: suspend () -> LedgerToolResult
+    ): LedgerToolResult = runCapabilityWriteTransactionOutcome(session, command) { _ ->
+        val result = block()
+        if (result.status == LedgerToolStatus.SUCCEEDED) {
+            TransactionOutcome.Committed(result, undoToken = null, undoPayload = null)
+        } else {
+            TransactionOutcome.Direct(result)
+        }
+    }
+
+    private suspend fun runCapabilityWriteTransactionOutcome(
+        session: LedgerHarnessSession,
+        command: LedgerToolCommand,
+        body: suspend (nowMillis: Long) -> TransactionOutcome
+    ): LedgerToolResult {
+        return runCatchingCancellable {
+            gateway.inTransaction {
+                val existing = gateway.findOperation(command.operationId)
+                if (existing != null) {
+                    if (existing.tool != command.tool.name) {
+                        return@inTransaction rejected(
+                            command,
+                            "OPERATION_ID_CONFLICT",
+                            "operationId 已被其他命令占用：${command.operationId}"
+                        )
+                    }
+                    if (existing.status == LedgerToolStatus.SUCCEEDED.name) {
+                        return@inTransaction decodeReplayResult(existing.resultJson)
+                    }
+                }
+
+                val now = clock()
+                when (val outcome = body(now)) {
+                    is TransactionOutcome.Direct -> outcome.result
+                    is TransactionOutcome.Committed -> {
+                        gateway.insertOperation(
+                            HarnessOperationEntity(
+                                operationId = command.operationId,
+                                sessionId = session.sessionId,
+                                grantId = session.authorization.grantId,
+                                tool = command.tool.name,
+                                status = outcome.result.status.name,
+                                undoToken = outcome.undoToken,
+                                undoConsumedAtMillis = null,
+                                resultJson = encodeResult(outcome.result),
+                                undoPayloadJson = outcome.undoPayload?.let { json.encodeToString(it) },
+                                createdAtMillis = now
+                            )
+                        )
+                        gateway.trimOperations()
+                        outcome.result
+                    }
+                }
+            }
+        }.getOrElse { ex ->
+            when (ex) {
+                is IllegalArgumentException, is IllegalStateException -> rejected(
+                    command,
+                    "DOMAIN_REJECTED",
+                    ex.message?.takeIf { it.isNotBlank() } ?: "参数或当前状态不满足业务约束。"
+                )
+                else -> LedgerToolResult(
+                    operationId = command.operationId,
+                    tool = command.tool,
+                    status = LedgerToolStatus.FAILED,
+                    errorCode = "TRANSACTION_FAILED",
+                    message = ex.message?.takeIf { it.isNotBlank() } ?: "执行失败，事务已完整回滚。"
+                )
+            }
+        }
     }
 
     private suspend fun runWriteTransaction(
@@ -1414,7 +1727,11 @@ internal class LocalLedgerHarnessExecutor(
             if (filter.exactMerchant) {
                 if (merchantNorm != kw) return false
             } else {
-                val merchantHit = merchantNorm.isNotBlank() && (merchantNorm.contains(kw) || kw.contains(merchantNorm))
+                // 反向包含仅允许有区分度的商户名（中文 ≥2 字或纯 ASCII ≥4 字符），防止单字/短符号商户（如 "A"、"º"、"/"）污染任意查询。
+                val allowReverseMerchant = merchantNorm.length >= 2 &&
+                    (merchantNorm.any { it.code > 127 } || merchantNorm.length >= 4)
+                val merchantHit = merchantNorm.isNotBlank() &&
+                    (merchantNorm.contains(kw) || (allowReverseMerchant && kw.contains(merchantNorm)))
                 val noteHit = noteNorm.isNotBlank() && noteNorm.contains(kw)
                 if (!merchantHit && !noteHit) return false
             }
@@ -1562,15 +1879,11 @@ internal class LocalLedgerHarnessExecutor(
     ): TransactionDraft {
         val tx = details.transaction
         val rootType = tx.rootType.toDraftRootType()
-        val nextCategoryId = when (val u = patch.categoryId) {
-            is FieldUpdate.Set -> u.value
-            FieldUpdate.Unchanged, FieldUpdate.Clear -> tx.categoryId
-        }
-        val categoryAssignment = if (PendingCategories.isPendingCategoryId(nextCategoryId)) {
-            CategoryAssignment.Pending(rootType)
-        } else {
-            CategoryAssignment.Resolved(nextCategoryId)
-        }
+        val categoryAssignment = resolvePatchedCategoryAssignment(
+            update = patch.categoryId,
+            currentCategoryId = tx.categoryId,
+            rootType = rootType
+        )
         val nextAmount = when (val u = patch.amountCents) {
             is FieldUpdate.Set -> u.value
             FieldUpdate.Unchanged, FieldUpdate.Clear -> tx.amountCents
@@ -1869,6 +2182,31 @@ internal class LocalLedgerHarnessExecutor(
     companion object {
         private const val AUTO_CANDIDATE_THRESHOLD = 10
         private const val CONFIRMATION_TTL_MILLIS = 5 * 60 * 1000L
+
+        internal fun parseOffsetKindOrNull(raw: String?): com.tuanji.bookkeeping.core.model.DraftOffsetKind? =
+            when (raw?.trim()?.uppercase()) {
+                null, "", "REFUND" -> com.tuanji.bookkeeping.core.model.DraftOffsetKind.REFUND
+                "REIMBURSEMENT" -> com.tuanji.bookkeeping.core.model.DraftOffsetKind.REIMBURSEMENT
+                else -> null
+            }
+
+        internal fun resolvePatchedCategoryAssignment(
+            update: FieldUpdate<Long>,
+            currentCategoryId: Long,
+            rootType: DraftRootType
+        ): CategoryAssignment = when (update) {
+            is FieldUpdate.Set -> if (PendingCategories.isPendingCategoryId(update.value)) {
+                CategoryAssignment.Pending(rootType)
+            } else {
+                CategoryAssignment.Resolved(update.value)
+            }
+            FieldUpdate.Clear -> CategoryAssignment.Pending(rootType)
+            FieldUpdate.Unchanged -> if (PendingCategories.isPendingCategoryId(currentCategoryId)) {
+                CategoryAssignment.Pending(rootType)
+            } else {
+                CategoryAssignment.Resolved(currentCategoryId)
+            }
+        }
 
         private val json = Json {
             ignoreUnknownKeys = true

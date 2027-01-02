@@ -49,6 +49,7 @@ data class AiHarnessReceiptMeta(
     val conflicts: List<AiHarnessConflictItem> = emptyList(),
     val candidateRows: List<AiHarnessCandidateItem> = emptyList(),
     val undoToken: String? = null,
+    val undoTokens: List<String> = emptyList(),
     val undone: Boolean = false,
     val partialUndoAvailableCount: Int = 0,
     val undoSummary: String = ""
@@ -60,7 +61,8 @@ data class AiRefundPromptMeta(
     val kind: String = "REFUND",
     val parsedDate: String? = null,
     val paymentAccountId: Long? = null,
-    val stableIds: List<String> = emptyList()
+    val stableIds: List<String> = emptyList(),
+    val candidateDigests: Map<String, String> = emptyMap()
 )
 
 @Serializable
@@ -74,6 +76,7 @@ data class AiTextMessagePayload(
     val contextReset: Boolean = false,
     val localOnly: Boolean = false,
     val localQuery: Boolean = false,
+    val onlineReadOnly: Boolean = false,
     val refundPrompt: AiRefundPromptMeta? = null
 )
 

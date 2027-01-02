@@ -151,6 +151,12 @@ class FloatingBallService : Service() {
         }
     }
 
+    private class FloatingBallContainer(context: Context) : FrameLayout(context) {
+        override fun performClick(): Boolean {
+            return super.performClick()
+        }
+    }
+
     private fun attachFloatingBall() {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
@@ -159,7 +165,7 @@ class FloatingBallService : Service() {
         val padPx = (4 * density).toInt()
 
         val ballStyle = SystemTouchpointTheme.floatingBallFor(currentThemeId)
-        val container = FrameLayout(this).apply {
+        val container = FloatingBallContainer(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(ballStyle.fillColor)
@@ -216,7 +222,7 @@ class FloatingBallService : Service() {
         var downTime = 0L
         var moved = false
 
-        container.setOnTouchListener { _, event ->
+        container.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = event.rawX
@@ -240,9 +246,9 @@ class FloatingBallService : Service() {
                     if (!moved) {
                         val elapsed = System.currentTimeMillis() - downTime
                         if (elapsed >= 450L) {
-                            launchMainWithAction(QuickBookkeepingWidgetProvider.ACTION_QUICK_AI)
+                            view.performLongClick()
                         } else {
-                            handleSingleTap(container)
+                            view.performClick()
                         }
                     } else {
                         // Snap to nearest horizontal edge

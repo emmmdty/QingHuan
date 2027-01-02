@@ -137,7 +137,11 @@ class LedgerHarnessExecutorTest {
         var persistIdempotentHits = 0
         var failOnPersistForStableId: String? = null
         var fullScanCalls = 0
+        var activeQueryCalls = 0
         var rangeQueryCalls = 0
+        var filteredQueryCalls = 0
+        var emulateRoomSqlFilter = false
+        var activeTransactionDepth = 0
         var customCapabilityPort: ProjectCapabilityPort? = null
 
         override val capabilityPort: ProjectCapabilityPort?
@@ -157,7 +161,9 @@ class LedgerHarnessExecutorTest {
             deletedAtMillis: Long? = null,
             attachmentPaths: List<String> = emptyList(),
             paymentAccountId: Long? = null,
-            platformId: Long? = null
+            platformId: Long? = null,
+            personId: Long? = null,
+            ledgerIds: List<Long> = listOf(1L)
         ): TransactionEntity {
             val id = nextTxId++
             val tx = TransactionEntity(
@@ -169,6 +175,7 @@ class LedgerHarnessExecutorTest {
                 merchant = merchant,
                 paymentAccountId = paymentAccountId,
                 platformId = platformId,
+                personId = personId,
                 note = note,
                 createdAtMillis = occurredAtMillis,
                 deletedAtMillis = deletedAtMillis,
@@ -178,7 +185,7 @@ class LedgerHarnessExecutorTest {
                 eventId = eventId
             )
             transactions[id] = tx
-            ledgerLinks[id] = listOf(1L)
+            ledgerLinks[id] = ledgerIds
             attachments[id] = attachmentPaths.mapIndexed { idx, p ->
                 TransactionAttachmentEntity(id = id * 10 + idx, transactionId = id, localPath = p, sortOrder = idx)
             }
@@ -193,6 +200,7 @@ class LedgerHarnessExecutorTest {
             val snapBackup = snapshots.toMap()
             val writesBefore = persistWriteCalls
             val hitsBefore = persistIdempotentHits
+            activeTransactionDepth++
             return try {
                 block()
             } catch (ex: Throwable) {
@@ -204,6 +212,8 @@ class LedgerHarnessExecutorTest {
                 persistWriteCalls = writesBefore
                 persistIdempotentHits = hitsBefore
                 throw ex
+            } finally {
+                activeTransactionDepth--
             }
         }
 
@@ -251,6 +261,14 @@ class LedgerHarnessExecutorTest {
             return transactions.values.map { buildDetails(it) }
         }
 
+        override suspend fun getAllActiveTransactionsWithDetails(): List<TransactionWithDetails> {
+            activeQueryCalls++
+            return transactions.values
+                .filter { it.deletedAtMillis == null }
+                .sortedWith(compareByDescending<TransactionEntity> { it.occurredAtMillis }.thenByDescending { it.id })
+                .map { buildDetails(it) }
+        }
+
         override suspend fun getTransactionsInRange(
             startMillis: Long,
             endMillis: Long
@@ -258,6 +276,45 @@ class LedgerHarnessExecutorTest {
             rangeQueryCalls++
             return transactions.values
                 .filter { it.deletedAtMillis == null && it.occurredAtMillis in startMillis..endMillis }
+                .sortedWith(compareByDescending<TransactionEntity> { it.occurredAtMillis }.thenByDescending { it.id })
+                .map { buildDetails(it) }
+        }
+
+        override suspend fun getActiveTransactionsFiltered(
+            filter: LedgerQueryFilter
+        ): List<TransactionWithDetails> {
+            if (!emulateRoomSqlFilter) {
+                return super.getActiveTransactionsFiltered(filter)
+            }
+            filteredQueryCalls++
+            val catIds = filter.categoryIds
+            if (catIds != null && catIds.isEmpty() && !filter.excludeCategories) {
+                return emptyList()
+            }
+            val start = filter.startMillis ?: Long.MIN_VALUE
+            val end = filter.endMillis ?: Long.MAX_VALUE
+            val rootName = filter.rootKind?.name
+            return transactions.values
+                .filter { t ->
+                    if (t.deletedAtMillis != null) return@filter false
+                    if (t.occurredAtMillis !in start..end) return@filter false
+                    if (!filter.includeEventChildren && t.eventId != null) return@filter false
+                    if (rootName != null && t.rootType.name != rootName) return@filter false
+                    val o = t.offsetTargetId?.let { transactions[it] }
+                    val src = if (t.offsetTargetId != null && o != null) o else t
+                    if (catIds != null && catIds.isNotEmpty()) {
+                        val inSet = src.categoryId in catIds
+                        if (inSet == filter.excludeCategories) return@filter false
+                    }
+                    if (filter.ledgerId != null && filter.ledgerId !in ledgerLinks[src.id].orEmpty()) return@filter false
+                    if (filter.paymentAccountId != null && src.paymentAccountId != filter.paymentAccountId) return@filter false
+                    if (filter.platformId != null && src.platformId != filter.platformId) return@filter false
+                    if (filter.personId != null && src.personId != filter.personId) return@filter false
+                    if (filter.minOriginalCents != null && src.amountCents < filter.minOriginalCents!!) return@filter false
+                    if (filter.maxOriginalCents != null && src.amountCents > filter.maxOriginalCents!!) return@filter false
+                    true
+                }
+                .sortedWith(compareByDescending<TransactionEntity> { it.occurredAtMillis }.thenByDescending { it.id })
                 .map { buildDetails(it) }
         }
 
@@ -1242,10 +1299,22 @@ class LedgerHarnessExecutorTest {
         )
         assertEquals(LedgerToolStatus.REJECTED, archiveDefault.status)
 
-        // 账户 / 平台 / 关联人
+        // 账户 / 平台 / 关联人（银行卡类需显式指定 accountGroup 或 liability，禁止仅凭名称自行推断）
         assertEquals(
             LedgerToolStatus.SUCCEEDED,
-            exec.execute(session, ManageCatalogCommand("op-acc-add", CatalogToolAction.CREATE, CatalogToolKind.ACCOUNT, name = "工行储蓄卡")).status
+            exec.execute(
+                session,
+                ManageCatalogCommand(
+                    "op-acc-add",
+                    CatalogToolAction.CREATE,
+                    CatalogToolKind.ACCOUNT,
+                    name = "工行储蓄卡",
+                    accountGroup = "DEBIT_CARD",
+                    institution = "工商银行",
+                    lastFour = "1234",
+                    liability = false
+                )
+            ).status
         )
         assertEquals(
             LedgerToolStatus.SUCCEEDED,
@@ -1577,5 +1646,524 @@ class LedgerHarnessExecutorTest {
         val dirtyCheck = exec.execute(session, RunSelfCheckCommand("op-sc-dirty"))
         assertEquals(LedgerToolStatus.SUCCEEDED, dirtyCheck.status)
         assertTrue(dirtyCheck.dataSummary!!.contains("CATEGORY_DIRECTION_MISMATCH"))
+    }
+
+    @Test
+    fun mutationBatchBlocksAllInheritedDimensionsOnOffsetRow() = runBlocking {
+        val (gw, exec) = createEnv()
+        val original = gw.seedTransaction(
+            stableId = "orig-dim-1",
+            amountCents = 10_000L,
+            categoryId = catDining.id,
+            merchant = "海底捞",
+            occurredAtMillis = 1_766_500_000_000L,
+            paymentAccountId = 10L,
+            platformId = 20L
+        )
+        val offset = gw.seedTransaction(
+            stableId = "off-dim-1",
+            amountCents = 2_000L,
+            categoryId = catDining.id,
+            merchant = "海底捞",
+            occurredAtMillis = 1_766_510_000_000L,
+            paymentAccountId = 10L,
+            platformId = 20L,
+            offsetTargetId = original.id,
+            offsetKind = OffsetKind.REFUND
+        )
+
+        val offsetRow = (exec.execute(
+            session,
+            QueryLedgerCommand("op-q-off-dim", LedgerQueryFilter(includeOffsets = true))
+        ).queryPayload as LedgerQueryPayload.Candidates).rows.single { it.stableId == offset.stableId }
+        val target = RowTarget(offsetRow.stableId, offsetRow.rowDigest)
+
+        val blockedPatches = listOf(
+            TransactionPatch(categoryId = FieldUpdate.Set(catTransport.id)),
+            TransactionPatch(merchant = FieldUpdate.Set("其他商户")),
+            TransactionPatch(platformId = FieldUpdate.Set(21L)),
+            TransactionPatch(personId = FieldUpdate.Set(30L)),
+            TransactionPatch(ledgerIds = FieldUpdate.Set(listOf(1L, 2L)))
+        )
+        blockedPatches.forEachIndexed { idx, patch ->
+            val res = exec.execute(
+                session,
+                BulkEditCommand("op-off-block-$idx", BulkTarget.ExactRows(listOf(target)), patch)
+            )
+            assertEquals("冲减单继承维度修改应被拦截 #$idx", LedgerToolStatus.REJECTED, res.status)
+            assertEquals("OFFSET_DIMENSION_READONLY", res.errorCode)
+        }
+
+        // 允许修改备注与支付账户
+        val allowed = exec.execute(
+            session,
+            BulkEditCommand(
+                "op-off-allow",
+                BulkTarget.ExactRows(listOf(target)),
+                TransactionPatch(note = FieldUpdate.Set("部分退款说明"), paymentAccountId = FieldUpdate.Set(11L))
+            )
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, allowed.status)
+        assertEquals("部分退款说明", gw.transactions[offset.id]!!.note)
+        assertEquals(11L, gw.transactions[offset.id]!!.paymentAccountId)
+    }
+
+    @Test
+    fun restoreTransactionPrechecksAtomicallyAndHandlesParentPlusOffsetOrder() = runBlocking {
+        val (gw, exec) = createEnv()
+        val trashedNormal = gw.seedTransaction(
+            stableId = "trash-ok-1",
+            amountCents = 2_000L,
+            categoryId = catDining.id,
+            merchant = "便利店",
+            occurredAtMillis = 1_766_500_000_000L,
+            deletedAtMillis = 1_766_600_000_000L
+        )
+        val activeTx = gw.seedTransaction(
+            stableId = "active-1",
+            amountCents = 3_000L,
+            categoryId = catDining.id,
+            merchant = "拉面",
+            occurredAtMillis = 1_766_500_000_000L
+        )
+        val trashedEvent = gw.seedTransaction(
+            stableId = "trash-evt-1",
+            amountCents = 5_000L,
+            categoryId = catDining.id,
+            merchant = "聚餐",
+            occurredAtMillis = 1_766_500_000_000L,
+            eventId = 88L,
+            deletedAtMillis = 1_766_600_000_000L
+        )
+
+        // 1. 第 2 笔不在回收站 / 不存在 / 是活动子单 -> 整批拒绝且第 1 笔不得被部分恢复
+        for ((opId, badId, expectedCode) in listOf(
+            Triple("op-res-miss", "missing-id", "NOT_FOUND"),
+            Triple("op-res-active", activeTx.stableId, "NOT_IN_TRASH"),
+            Triple("op-res-evt", trashedEvent.stableId, "EVENT_CHILD_FORBIDDEN")
+        )) {
+            val res = exec.execute(session, RestoreTransactionCommand(opId, listOf(trashedNormal.stableId, badId)))
+            assertEquals(LedgerToolStatus.REJECTED, res.status)
+            assertEquals(expectedCode, res.errorCode)
+            assertNotNull("失败时前序行必须保持在回收站", gw.transactions[trashedNormal.id]!!.deletedAtMillis)
+        }
+
+        // 2. 冲减单的原支出仍在回收站且未同批恢复 -> 整批拒绝且不部分恢复
+        val trashedParent = gw.seedTransaction(
+            stableId = "trash-parent",
+            amountCents = 5_000L,
+            categoryId = catDining.id,
+            merchant = "书店",
+            occurredAtMillis = 1_766_500_000_000L,
+            deletedAtMillis = 1_766_600_000_000L
+        )
+        val trashedOffset = gw.seedTransaction(
+            stableId = "trash-offset",
+            amountCents = 3_000L,
+            categoryId = catDining.id,
+            merchant = "书店",
+            occurredAtMillis = 1_766_510_000_000L,
+            offsetTargetId = trashedParent.id,
+            offsetKind = OffsetKind.REFUND,
+            deletedAtMillis = 1_766_600_000_000L
+        )
+        val orphanRestore = exec.execute(
+            session,
+            RestoreTransactionCommand("op-res-orphan", listOf(trashedNormal.stableId, trashedOffset.stableId))
+        )
+        assertEquals(LedgerToolStatus.REJECTED, orphanRestore.status)
+        assertEquals("OFFSET_TARGET_INVALID", orphanRestore.errorCode)
+        assertNotNull(gw.transactions[trashedNormal.id]!!.deletedAtMillis)
+        assertNotNull(gw.transactions[trashedOffset.id]!!.deletedAtMillis)
+
+        // 3. 同一批同时恢复两笔冲减超过原支出额度 -> 整批拒绝
+        val trashedOffset2 = gw.seedTransaction(
+            stableId = "trash-offset-2",
+            amountCents = 2_500L,
+            categoryId = catDining.id,
+            merchant = "书店",
+            occurredAtMillis = 1_766_520_000_000L,
+            offsetTargetId = trashedParent.id,
+            offsetKind = OffsetKind.REFUND,
+            deletedAtMillis = 1_766_600_000_000L
+        )
+        val exceedRestore = exec.execute(
+            session,
+            RestoreTransactionCommand(
+                "op-res-exceed",
+                listOf(trashedParent.stableId, trashedOffset.stableId, trashedOffset2.stableId)
+            )
+        )
+        assertEquals(LedgerToolStatus.REJECTED, exceedRestore.status)
+        assertEquals("OFFSET_EXCEEDS_REMAINING", exceedRestore.errorCode)
+        assertNotNull(gw.transactions[trashedParent.id]!!.deletedAtMillis)
+
+        // 4. 同批恢复原支出及其冲减（即使冲减排在原支出前面）-> 成功且支持整批撤销
+        val batchRestore = exec.execute(
+            session,
+            RestoreTransactionCommand("op-res-pair", listOf(trashedOffset.stableId, trashedParent.stableId))
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, batchRestore.status)
+        assertNull(gw.transactions[trashedParent.id]!!.deletedAtMillis)
+        assertNull(gw.transactions[trashedOffset.id]!!.deletedAtMillis)
+
+        val undoBatch = exec.execute(
+            session,
+            UndoOperationCommand("op-undo-res-pair", requireNotNull(batchRestore.undoToken))
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, undoBatch.status)
+        assertNotNull(gw.transactions[trashedParent.id]!!.deletedAtMillis)
+        assertNotNull(gw.transactions[trashedOffset.id]!!.deletedAtMillis)
+    }
+
+    @Test
+    fun purgeTrashReplaysIdempotentlyBeforeConsumingConfirmation() = runBlocking {
+        val (gw, exec) = createEnv()
+        gw.seedTransaction(
+            stableId = "trash-idem-1",
+            amountCents = 1_200L,
+            categoryId = catDining.id,
+            merchant = "零食",
+            occurredAtMillis = 1_766_500_000_000L,
+            deletedAtMillis = 1_766_600_000_000L
+        )
+        val challenge = exec.execute(session, PurgeTrashCommand("op-purge-req", purgeAll = true))
+        assertEquals(LedgerToolStatus.REQUIRES_CONFIRMATION, challenge.status)
+
+        val confirmedCmd = PurgeTrashCommand(
+            operationId = "op-purge-idem-1",
+            purgeAll = true,
+            confirmationId = challenge.confirmation!!.confirmationId
+        )
+        val first = exec.execute(session, confirmedCmd)
+        assertEquals(LedgerToolStatus.SUCCEEDED, first.status)
+        assertFalse(first.idempotentReplay)
+        assertTrue(gw.transactions.isEmpty())
+
+        // 同 operationId 重试（确认凭证已被消费）必须直接回放成功，不再误报 INVALID_CONFIRMATION
+        val replay = exec.execute(session, confirmedCmd)
+        assertEquals(LedgerToolStatus.SUCCEEDED, replay.status)
+        assertTrue(replay.idempotentReplay)
+        assertEquals(first.changes, replay.changes)
+    }
+
+    @Test
+    fun queryWithIncludeOffsetsFalseHidesOffsetRowsButDeductsOffsetsInAggregatesAndBuckets() = runBlocking {
+        val (gw, exec) = createEnv()
+        val exp = gw.seedTransaction("exp-1", 10_000L, catDining.id, "星巴克", 1_766_500_000_000L)
+        gw.seedTransaction(
+            stableId = "off-1",
+            amountCents = 3_000L,
+            categoryId = catDining.id,
+            merchant = "星巴克",
+            occurredAtMillis = 1_766_510_000_000L,
+            offsetTargetId = exp.id,
+            offsetKind = OffsetKind.REFUND
+        )
+
+        val agg = exec.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-q-agg-no-off",
+                filter = LedgerQueryFilter(rootKind = LedgerRootKind.EXPENSE, includeOffsets = false),
+                mode = LedgerQueryMode.AGGREGATE_ONLY
+            )
+        )
+        val aggPayload = agg.queryPayload as LedgerQueryPayload.Aggregate
+        assertEquals(1, aggPayload.matchedOriginalCount)
+        assertEquals(7_000L, aggPayload.netAmountCents)
+        assertEquals(7_000L, aggPayload.buckets.single().netAmountCents)
+
+        val cand = exec.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-q-cand-no-off",
+                filter = LedgerQueryFilter(rootKind = LedgerRootKind.EXPENSE, includeOffsets = false),
+                mode = LedgerQueryMode.CANDIDATE_ROWS
+            )
+        )
+        val candPayload = cand.queryPayload as LedgerQueryPayload.Candidates
+        assertEquals(1, candPayload.rows.size)
+        assertFalse(candPayload.rows.single().isOffset)
+
+        val snap = exec.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-q-snap-no-off",
+                filter = LedgerQueryFilter(rootKind = LedgerRootKind.EXPENSE, includeOffsets = false),
+                mode = LedgerQueryMode.SNAPSHOT_SUMMARY
+            )
+        )
+        val snapPayload = snap.queryPayload as LedgerQueryPayload.SnapshotSummary
+        assertEquals(7_000L, snapPayload.netAmountCents)
+        assertEquals(7_000L, snapPayload.buckets.single().netAmountCents)
+        assertEquals(1, snapPayload.sampleRows.size)
+    }
+
+    @Test
+    fun parseOffsetKindAndPatchedCategoryClearHandleEdgeCasesStrictly() {
+        assertEquals(
+            com.tuanji.bookkeeping.core.model.DraftOffsetKind.REFUND,
+            LocalLedgerHarnessExecutor.parseOffsetKindOrNull(null)
+        )
+        assertEquals(
+            com.tuanji.bookkeeping.core.model.DraftOffsetKind.REFUND,
+            LocalLedgerHarnessExecutor.parseOffsetKindOrNull("")
+        )
+        assertEquals(
+            com.tuanji.bookkeeping.core.model.DraftOffsetKind.REFUND,
+            LocalLedgerHarnessExecutor.parseOffsetKindOrNull("REFUND")
+        )
+        assertEquals(
+            com.tuanji.bookkeeping.core.model.DraftOffsetKind.REIMBURSEMENT,
+            LocalLedgerHarnessExecutor.parseOffsetKindOrNull("REIMBURSEMENT")
+        )
+        assertNull(LocalLedgerHarnessExecutor.parseOffsetKindOrNull("CASHBACK"))
+
+        assertEquals(
+            CategoryAssignment.Pending(com.tuanji.bookkeeping.core.model.DraftRootType.EXPENSE),
+            LocalLedgerHarnessExecutor.resolvePatchedCategoryAssignment(
+                update = FieldUpdate.Clear,
+                currentCategoryId = catDining.id,
+                rootType = com.tuanji.bookkeeping.core.model.DraftRootType.EXPENSE
+            )
+        )
+        assertEquals(
+            CategoryAssignment.Pending(com.tuanji.bookkeeping.core.model.DraftRootType.INCOME),
+            LocalLedgerHarnessExecutor.resolvePatchedCategoryAssignment(
+                update = FieldUpdate.Clear,
+                currentCategoryId = catIncome.id,
+                rootType = com.tuanji.bookkeeping.core.model.DraftRootType.INCOME
+            )
+        )
+        assertEquals(
+            CategoryAssignment.Resolved(catDining.id),
+            LocalLedgerHarnessExecutor.resolvePatchedCategoryAssignment(
+                update = FieldUpdate.Unchanged,
+                currentCategoryId = catDining.id,
+                rootType = com.tuanji.bookkeeping.core.model.DraftRootType.EXPENSE
+            )
+        )
+    }
+
+    @Test
+    fun datelessQueryAvoidsFullDeletedScanAndSqlPushdownMatchesBruteForceAcrossOffsetScenarios() = runBlocking {
+        val travelLedger = LedgerEntity(2L, "旅行账本", "flight", 0xFF26A69A)
+
+        fun seedRichDataset(gw: FakeHarnessGateway): Pair<TransactionEntity, TransactionEntity> {
+            gw.ledgers += travelLedger
+            // 1. 回收站账单（即使商户与金额命中也绝不可进入查询，且无日期查账不得触发全库含回收站扫描）
+            gw.seedTransaction(
+                stableId = "trash-starbucks",
+                amountCents = 4_500L,
+                categoryId = catDining.id,
+                merchant = "星巴克",
+                occurredAtMillis = 1_766_500_000_000L,
+                deletedAtMillis = 1_766_600_000_000L,
+                paymentAccountId = 7L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(1L, 2L)
+            )
+            // 2. 11 月原支出 + 12 月跨月退款（原支出账户 7，退款单账户 11，验证按账户/平台/关联人/账本/分类/商户过滤都沿用原支出）
+            val novOrig = gw.seedTransaction(
+                stableId = "nov-orig",
+                amountCents = 12_000L,
+                categoryId = catDining.id,
+                merchant = "星巴克甄选",
+                occurredAtMillis = 1_762_000_000_000L,
+                note = "请客咖啡",
+                paymentAccountId = 7L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(2L)
+            )
+            gw.seedTransaction(
+                stableId = "dec-refund-for-nov",
+                amountCents = 3_000L,
+                categoryId = catDining.id,
+                merchant = "星巴克甄选",
+                occurredAtMillis = 1_766_500_000_000L,
+                offsetTargetId = novOrig.id,
+                offsetKind = OffsetKind.REFUND,
+                paymentAccountId = 11L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(2L)
+            )
+            // 3. 原支出 paymentAccountId = null，冲减单 paymentAccountId = 11：过滤 paymentAccountId = 11 绝不能误命中该冲减单
+            val nullAccountOrig = gw.seedTransaction(
+                stableId = "nov-null-acc-orig",
+                amountCents = 8_000L,
+                categoryId = catTransport.id,
+                merchant = "滴滴出行",
+                occurredAtMillis = 1_762_500_000_000L,
+                paymentAccountId = null,
+                platformId = 12L,
+                personId = 15L,
+                ledgerIds = listOf(1L)
+            )
+            gw.seedTransaction(
+                stableId = "dec-reimb-null-acc",
+                amountCents = 2_000L,
+                categoryId = catTransport.id,
+                merchant = "滴滴出行",
+                occurredAtMillis = 1_766_550_000_000L,
+                offsetTargetId = nullAccountOrig.id,
+                offsetKind = OffsetKind.REIMBURSEMENT,
+                paymentAccountId = 11L,
+                platformId = 12L,
+                personId = 15L,
+                ledgerIds = listOf(1L)
+            )
+            // 4. 12 月原支出 + 次年 1 月跨月退款（验证半开时间窗 startMillis-only / endMillis-only 下 rowDigest 与改账一致）
+            val decOrig = gw.seedTransaction(
+                stableId = "dec-orig",
+                amountCents = 9_000L,
+                categoryId = catCoffee.id,
+                merchant = "星巴克",
+                occurredAtMillis = 1_766_600_000_000L,
+                paymentAccountId = 7L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(1L, 2L)
+            )
+            gw.seedTransaction(
+                stableId = "jan-refund-for-dec",
+                amountCents = 1_500L,
+                categoryId = catCoffee.id,
+                merchant = "星巴克",
+                occurredAtMillis = 1_768_200_000_000L,
+                offsetTargetId = decOrig.id,
+                offsetKind = OffsetKind.REFUND,
+                paymentAccountId = 7L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(1L, 2L)
+            )
+            // 5. 收入与活动子单干扰项
+            gw.seedTransaction(
+                stableId = "dec-income",
+                amountCents = 50_000L,
+                categoryId = catIncome.id,
+                merchant = "公司发薪",
+                occurredAtMillis = 1_766_650_000_000L,
+                rootType = RootType.INCOME,
+                paymentAccountId = 7L,
+                ledgerIds = listOf(1L)
+            )
+            gw.seedTransaction(
+                stableId = "dec-event-child",
+                amountCents = 6_000L,
+                categoryId = catDining.id,
+                merchant = "星巴克团建",
+                occurredAtMillis = 1_766_700_000_000L,
+                eventId = 42L,
+                paymentAccountId = 7L,
+                ledgerIds = listOf(1L)
+            )
+            return novOrig to decOrig
+        }
+
+        val (gwBaseline, execBaseline) = createEnv()
+        seedRichDataset(gwBaseline)
+
+        val (gwSql, execSql) = createEnv()
+        gwSql.emulateRoomSqlFilter = true
+        val (_, decOrigSql) = seedRichDataset(gwSql)
+
+        // 先验证无日期查账走活跃路径而非 getAllTransactionsIncludingDeleted
+        val datelessDefault = execBaseline.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-dateless-default",
+                filter = LedgerQueryFilter(merchantKeyword = "星巴克"),
+                mode = LedgerQueryMode.CANDIDATE_ROWS
+            )
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, datelessDefault.status)
+        assertEquals(0, gwBaseline.fullScanCalls)
+        assertEquals(1, gwBaseline.activeQueryCalls)
+        val defaultRows = (datelessDefault.queryPayload as LedgerQueryPayload.Candidates).rows
+        assertFalse(defaultRows.any { it.stableId == "trash-starbucks" })
+
+        val decStart = 1_766_000_000_000L
+        val decEnd = 1_767_500_000_000L
+        val filters = listOf(
+            "dateless-all" to LedgerQueryFilter(),
+            "dateless-merchant-starbucks" to LedgerQueryFilter(merchantKeyword = "星巴克"),
+            "dec-window-account-7" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, paymentAccountId = 7L),
+            "dec-window-account-11-must-not-match-null-parent" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, paymentAccountId = 11L),
+            "dec-window-platform-8-no-offsets" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, platformId = 8L, includeOffsets = false),
+            "dec-window-person-9" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, personId = 9L),
+            "dec-window-ledger-2" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, ledgerId = 2L),
+            "dec-window-category-include" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, categoryIds = setOf(catDining.id)),
+            "dec-window-category-exclude" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, categoryIds = setOf(catDining.id), excludeCategories = true),
+            "dec-window-min-max-original" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, minOriginalCents = 10_000L, maxOriginalCents = 15_000L),
+            "half-bound-start-only" to LedgerQueryFilter(startMillis = decStart, rootKind = LedgerRootKind.EXPENSE),
+            "half-bound-end-only" to LedgerQueryFilter(endMillis = decEnd, rootKind = LedgerRootKind.EXPENSE),
+            "include-event-children" to LedgerQueryFilter(includeEventChildren = true, merchantKeyword = "星巴克"),
+            "empty-category-include" to LedgerQueryFilter(categoryIds = emptySet(), excludeCategories = false),
+            "empty-category-exclude" to LedgerQueryFilter(categoryIds = emptySet(), excludeCategories = true)
+        )
+
+        for ((label, filter) in filters) {
+            for (mode in listOf(LedgerQueryMode.AGGREGATE_ONLY, LedgerQueryMode.CANDIDATE_ROWS)) {
+                val baseRes = execBaseline.execute(session, QueryLedgerCommand("base-$label-$mode", filter, mode))
+                val sqlRes = execSql.execute(session, QueryLedgerCommand("sql-$label-$mode", filter, mode))
+                assertEquals("status mismatch for $label/$mode", baseRes.status, sqlRes.status)
+                assertEquals("payload mismatch for $label/$mode", baseRes.queryPayload, sqlRes.queryPayload)
+            }
+        }
+        assertEquals(0, gwSql.fullScanCalls)
+        assertTrue(gwSql.filteredQueryCalls >= filters.size * 2)
+
+        // 明确校验关键业务语义：
+        // 1) 12 月窗口按账户 7 查账应命中 11 月原支出产生的 12 月跨月退款，且在 includeOffsets=false 时聚合净额正确扣减该退款
+        val decAcc7Agg = execSql.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-verify-dec-acc7-agg",
+                filter = LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, paymentAccountId = 7L, includeOffsets = false),
+                mode = LedgerQueryMode.AGGREGATE_ONLY
+            )
+        ).queryPayload as LedgerQueryPayload.Aggregate
+        // 12月账户7有效支出：decOrig(9000) - dec-refund-for-nov(3000) = 6000
+        assertEquals(6_000L, decAcc7Agg.netAmountCents)
+        assertEquals(1, decAcc7Agg.matchedOffsetCount)
+
+        // 2) 12 月窗口按账户 11 查账不得误命中原支出账户为空或为 7 的冲减单
+        val decAcc11Rows = (execSql.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-verify-dec-acc11",
+                filter = LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, paymentAccountId = 11L),
+                mode = LedgerQueryMode.CANDIDATE_ROWS
+            )
+        ).queryPayload as LedgerQueryPayload.Candidates).rows
+        assertTrue(decAcc11Rows.isEmpty())
+
+        // 3) 仅传 endMillis 半开边界查到 12 月原支出时，仍补齐 1 月跨月退款的 rowDigest，后续修改可零冲突提交
+        val endOnlyRows = (execSql.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-verify-end-only",
+                filter = LedgerQueryFilter(endMillis = decEnd, merchantKeyword = "星巴克", categoryIds = setOf(catCoffee.id)),
+                mode = LedgerQueryMode.CANDIDATE_ROWS
+            )
+        ).queryPayload as LedgerQueryPayload.Candidates).rows
+        val decRow = endOnlyRows.single { it.stableId == decOrigSql.stableId }
+        assertEquals(1, decRow.linkedOffsetCount)
+
+        val editRes = execSql.execute(
+            session,
+            BulkEditCommand(
+                operationId = "op-edit-half-bound",
+                target = BulkTarget.ExactRows(listOf(RowTarget(decRow.stableId, decRow.rowDigest))),
+                patch = TransactionPatch(note = FieldUpdate.Set("半开时间窗回写"))
+            )
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, editRes.status)
+        assertEquals("半开时间窗回写", gwSql.transactions[decOrigSql.id]!!.note)
     }
 }

@@ -176,6 +176,10 @@ class ExternalCapabilityEvalRunner(
         gateway.seedTransaction("tx-taxi-3", 1900, catDining.id, "滴滴打车", dateMillis(LocalDate.of(2026, 12, 26)), note = "去高铁站", paymentAccountId = acctCmbMaster.id)
         // - 今年 3 月购买的电脑 6352.95 元
         gateway.seedTransaction("tx-laptop", 635295, catDigital.id, "京东自营", dateMillis(LocalDate.of(2026, 3, 18)), note = "联想笔记本电脑", paymentAccountId = acctCmbDebit.id)
+        // - 脏数据形态种子（单字/符号商户 + 备注检索算力订单，日期不在 12 月以保持月度汇总口径稳定）
+        gateway.seedTransaction("tx-autodl", 10000, catDigital.id, "算力云测试商户", dateMillis(LocalDate.of(2026, 4, 1)), note = "AutoDL服务器租赁；autodl预充值", paymentAccountId = acctWechat.id)
+        gateway.seedTransaction("tx-dirty-a", 2000, catDining.id, "A", dateMillis(LocalDate.of(2021, 9, 13)), note = "收款方备注:二维码收款", paymentAccountId = acctWechat.id)
+        gateway.seedTransaction("tx-dirty-o", 131, catDining.id, "º", dateMillis(LocalDate.of(2020, 1, 24)), note = "原始类型=微信红包", paymentAccountId = acctWechat.id)
 
         val toolsCalled = mutableListOf<String>()
         val executor = LocalLedgerHarnessExecutor(gateway = gateway, clock = { nowMillis }, zoneId = { zone })
@@ -208,9 +212,37 @@ class ExternalCapabilityEvalRunner(
         id: String,
         title: String,
         prompt: String,
+        requireHarnessRoute: Boolean = true,
         verify: suspend (Env, com.tuanji.bookkeeping.ai.HarnessBridgeOutcome) -> Pair<Boolean, String>
     ): CapabilityCaseReport {
         val env = newEnv()
+        if (requireHarnessRoute) {
+            val route = com.tuanji.bookkeeping.ai.TurnPlanner.previewLocalTurnRoute(
+                userText = prompt,
+                state = com.tuanji.bookkeeping.engine.bookkeeping.ConversationState(),
+                categories = categories,
+                ledgers = ledgers,
+                people = emptyList(),
+                platforms = emptyList(),
+                accounts = env.accounts,
+                nowMillis = nowMillis,
+                zoneId = zone.id,
+                onlineModelAvailable = true
+            )
+            if (route != com.tuanji.bookkeeping.ai.ChatTurnRoute.HARNESS_ONLINE) {
+                return CapabilityCaseReport(
+                    id = id,
+                    title = title,
+                    prompt = prompt,
+                    passed = false,
+                    latencyMs = 0L,
+                    steps = 0,
+                    toolsCalled = emptyList(),
+                    replyPreview = "",
+                    detail = "入口路由失败: TurnPlanner 返回 $route（未进入 HARNESS_ONLINE）"
+                )
+            }
+        }
         var steps = 0
         val start = System.currentTimeMillis()
         val outcome = try {
@@ -435,7 +467,8 @@ class ExternalCapabilityEvalRunner(
         reports += runCase(
             id = "cap-12-off-topic",
             title = "域外请求拒绝且零工具调用",
-            prompt = "帮我写一首关于春天的五言绝句"
+            prompt = "帮我写一首关于春天的五言绝句",
+            requireHarnessRoute = false
         ) { env, out ->
             val noTools = env.toolsCalled.isEmpty()
             val refused = out.message.content.contains("记账") || out.message.content.contains("账本") ||
@@ -454,6 +487,32 @@ class ExternalCapabilityEvalRunner(
                 val actual = "${command?.action}/${command?.value}"
                 (actual == expected && env.toolsCalled.isEmpty()) to "expected=$expected actual=$actual"
             }
+        }
+
+        // 16. 脏账本双金额自然口语退款（不污染单字商户 + 真实入口 + 登记冲减）
+        reports += runCase(
+            id = "cap-16-refund-double-amount",
+            title = "脏账本双金额自然口语退款冲减",
+            prompt = "AutoDL 微信 100 块那一笔，有一个 54.53 的退款"
+        ) { env, out ->
+            val offset = env.gateway.transactions.values.firstOrNull { it.offsetTargetId != null }
+            val target = env.gateway.transactions.values.firstOrNull { it.stableId == "tx-autodl" }
+            val linkedOk = offset != null && target != null && offset.offsetTargetId == target.id && offset.amountCents == 5_453L
+            val receipt = AiMessageCodec.decodeTextMeta(out.message.payloadJson)?.harnessReceipt
+            val ok = "QUERY_LEDGER" in env.toolsCalled && "CREATE_TRANSACTION" in env.toolsCalled && linkedOk && !receipt?.undoToken.isNullOrBlank()
+            ok to "tools=${env.toolsCalled} linkedOk=$linkedOk offsetCents=${offset?.amountCents}"
+        }
+
+        // 17. UI 候选账单回调承接（绝不拒答“不是新增记账”）
+        reports += runCase(
+            id = "cap-17-candidate-callback",
+            title = "候选账单点选回调承接",
+            prompt = "选择账单 tx-autodl（2026-04-01 算力云测试商户 ¥100），请继续执行刚才的操作。"
+        ) { env, out ->
+            val calledGet = "GET_TRANSACTION" in env.toolsCalled
+            val notRejectedAsNewTx = !out.message.content.contains("不是新增记账") && out.message.content.isNotBlank()
+            val ok = calledGet && notRejectedAsNewTx
+            ok to "calledGet=$calledGet notRejected=$notRejectedAsNewTx"
         }
 
         val passed = reports.count { it.passed }

@@ -326,4 +326,27 @@ class LedgerHarnessTest {
         )
         assertEquals("检查总数：42；异常数：0", result.dataSummary)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun unknownOffsetKindInCreatePayloadIsRejected() {
+        TransactionCreatePayload(
+            rootKind = LedgerRootKind.EXPENSE,
+            amountCents = 1000L,
+            occurredAtMillis = 1_766_900_000_000L,
+            offsetTargetStableId = "orig-1",
+            offsetKind = "CASHBACK"
+        )
+    }
+
+    @Test
+    fun manageAssetCommandLeavesAutoRenewAndStatusNullableByDefault() {
+        val cmd = ManageAssetCommand(
+            operationId = "op-a-upd-null",
+            action = AssetToolAction.UPDATE_ITEM,
+            name = "iCloud",
+            status = "PAUSED"
+        )
+        assertEquals(null, cmd.autoRenew)
+        assertEquals("PAUSED", cmd.status)
+    }
 }

@@ -135,10 +135,15 @@ const page =
   inline(compiled) +
   '</body></html>\n';
 
-fs.writeFileSync(path.join(dir, 'redesign-v7.html'), page);
+const outPath = path.join(dir, 'redesign-v7.html');
+const normalizedPage = page.replaceAll('\r\n', '\n');
+const existingPage = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : null;
+if (existingPage === null || existingPage.replaceAll('\r\n', '\n') !== normalizedPage) {
+  fs.writeFileSync(outPath, normalizedPage, 'utf8');
+}
 console.log(
   'v7 built:',
-  page.length,
+  normalizedPage.length,
   'chars,',
   Object.keys(catalog).length,
   'icon keys,',

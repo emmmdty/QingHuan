@@ -14,6 +14,7 @@ import com.tuanji.bookkeeping.data.model.AppThemeId
 import com.tuanji.bookkeeping.data.preferences.ThemePreferences
 import com.tuanji.bookkeeping.data.security.AppLockStore
 import com.tuanji.bookkeeping.domain.FormatUtils
+import com.tuanji.bookkeeping.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,9 +35,9 @@ class QuickBookkeepingWidgetProvider : AppWidgetProvider() {
         widgetScope.launch {
             try {
                 val appContext = context.applicationContext
-                val labels = runCatching { loadWidgetLabels(appContext) }
+                val labels = runCatchingCancellable { loadWidgetLabels(appContext) }
                     .getOrDefault(WidgetLabelPolicy.fallback)
-                val themeId = runCatching { ThemePreferences(appContext).selectedTheme.first() }
+                val themeId = runCatchingCancellable { ThemePreferences(appContext).selectedTheme.first() }
                     .getOrDefault(AppThemeId.YUNXIU_JADE)
                 appWidgetIds.forEach { appWidgetId ->
                     appWidgetManager.updateAppWidget(
@@ -61,7 +62,7 @@ class QuickBookkeepingWidgetProvider : AppWidgetProvider() {
 
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-        /** 本月笔数来自轻量时间戳投影，金额来自 SQL 聚合，都不加载全量账单。 */
+        /** 本月笔数与金额均来自 SQL 聚合，不加载全量账单。 */
         private suspend fun loadWidgetLabels(context: Context): WidgetLabels = withContext(Dispatchers.IO) {
             // 应用锁开启时桌面组件默认隐藏金额（T09）。
             if (AppLockStore(context.applicationContext).isLockEnabledSync()) {
@@ -69,9 +70,8 @@ class QuickBookkeepingWidgetProvider : AppWidgetProvider() {
             }
             val dao = TuanJiDatabase.getInstance(context.applicationContext).transactionDao()
             val totals = dao.observeTotals().first()
-            val occurredAt = dao.observeActiveOccurredAt().first()
             val (monthStart, monthEnd) = FormatUtils.currentMonthRange()
-            val thisMonthCount = occurredAt.count { millis -> millis in monthStart..monthEnd }
+            val thisMonthCount = dao.countActiveInRange(monthStart, monthEnd)
             WidgetLabelPolicy.resolve(
                 lockEnabled = false,
                 thisMonthCount = thisMonthCount,
@@ -131,9 +131,9 @@ class QuickBookkeepingWidgetProvider : AppWidgetProvider() {
         fun requestRefresh(context: Context) {
             val appContext = context.applicationContext
             widgetScope.launch {
-                val labels = runCatching { loadWidgetLabels(appContext) }
+                val labels = runCatchingCancellable { loadWidgetLabels(appContext) }
                     .getOrDefault(WidgetLabelPolicy.fallback)
-                val themeId = runCatching { ThemePreferences(appContext).selectedTheme.first() }
+                val themeId = runCatchingCancellable { ThemePreferences(appContext).selectedTheme.first() }
                     .getOrDefault(AppThemeId.YUNXIU_JADE)
                 val views = buildViews(appContext, labels.title, labels.subtitle, themeId)
                 val manager = AppWidgetManager.getInstance(appContext)

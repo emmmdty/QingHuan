@@ -103,26 +103,4 @@
             column="1"/>
     </issue>
 
-    <issue
-        id="ClickableViewAccessibility"
-        message="Custom view ``FrameLayout`` has `setOnTouchListener` called on it but does not override `performClick`"
-        errorLine1="        container.setOnTouchListener { _, event ->"
-        errorLine2="        ^">
-        <location
-            file="src/main/java/com/tuanji/bookkeeping/widget/FloatingBallService.kt"
-            line="201"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="ClickableViewAccessibility"
-        message="`onTouch` lambda should call `View#performClick` when a click is detected"
-        errorLine1="        container.setOnTouchListener { _, event ->"
-        errorLine2="                                     ^">
-        <location
-            file="src/main/java/com/tuanji/bookkeeping/widget/FloatingBallService.kt"
-            line="201"
-            column="38"/>
-    </issue>
-
 </issues>

@@ -164,30 +164,54 @@ internal interface HarnessConfirmationGate {
     ): Boolean
 }
 
+/** 模板套用原子执行预备结果：在单事务内先校验并组装草稿载荷，再与 markTemplateUsed 原子提交。 */
+internal sealed interface TemplateApplyPreparation {
+    data class Rejected(val result: LedgerToolResult) : TemplateApplyPreparation
+    data class Ready(
+        val draftId: String,
+        val payload: TransactionCreatePayload,
+        val successMessage: String,
+        val onAfterPersist: suspend () -> Unit
+    ) : TemplateApplyPreparation
+}
+
 /**
  * 全项目能力本地确定性执行器：
  * 所有读写、统计汇总、分摊、折旧、习惯更新、自检与对账均由本机代码确定性执行，
- * 破坏性操作统一经过 [HarnessConfirmationGate] 二次确认拦截。
+ * 破坏性操作统一经过 [HarnessConfirmationGate] 二次确认拦截，
+ * 写操作统一接入 harness_operations 的 operationId 幂等事务与结果回放。
  */
 internal class ProjectCapabilityToolExecutor(
     private val gateway: LedgerHarnessGateway,
     private val confirmationGate: HarnessConfirmationGate,
     private val clock: () -> Long,
     private val zoneId: () -> ZoneId,
-    private val createTransactionForCommand: suspend (
+    private val runIdempotentWrite: suspend (
         session: LedgerHarnessSession,
         command: LedgerToolCommand,
-        draftId: String,
-        payload: TransactionCreatePayload
+        block: suspend () -> LedgerToolResult
+    ) -> LedgerToolResult,
+    private val runExternalIoIdempotentWrite: suspend (
+        session: LedgerHarnessSession,
+        command: LedgerToolCommand,
+        block: suspend () -> LedgerToolResult
+    ) -> LedgerToolResult,
+    private val runTemplateApply: suspend (
+        session: LedgerHarnessSession,
+        command: ManageTemplateCommand,
+        prepare: suspend (nowMillis: Long) -> TemplateApplyPreparation
     ) -> LedgerToolResult
 ) {
 
     // === 1. 目录管理（分类 / 账本 / 支付账户 / 消费平台 / 关联人） ===
 
-    suspend fun executeCatalog(command: ManageCatalogCommand): LedgerToolResult {
+    suspend fun executeCatalog(
+        session: LedgerHarnessSession,
+        command: ManageCatalogCommand
+    ): LedgerToolResult {
         val port = gateway.capabilityPort
             ?: return unavailable(command)
-        return runSafely(command) {
+        val body: suspend () -> LedgerToolResult = {
             when (command.kind) {
                 CatalogToolKind.CATEGORY -> handleCategoryCatalog(port, command)
                 CatalogToolKind.LEDGER -> handleLedgerCatalog(port, command)
@@ -195,6 +219,11 @@ internal class ProjectCapabilityToolExecutor(
                 CatalogToolKind.PLATFORM -> handlePlatformCatalog(port, command)
                 CatalogToolKind.PERSON -> handlePersonCatalog(port, command)
             }
+        }
+        return if (command.action == CatalogToolAction.LIST) {
+            runSafely(command, body)
+        } else {
+            runIdempotentWrite(session, command, body)
         }
     }
 
@@ -408,15 +437,26 @@ internal class ProjectCapabilityToolExecutor(
                 if (active.any { it.name.equals(name, ignoreCase = true) }) {
                     return rejected(command, "ALREADY_EXISTS", "支付账户「$name」已存在。")
                 }
-                val group = inferAccountGroup(name)
+                val rawGroup = command.accountGroup.trim()
+                if (rawGroup.isEmpty()) {
+                    return rejected(
+                        command,
+                        "AMBIGUOUS_ACCOUNT_TYPE",
+                        "新建支付账户「$name」必须显式指定账户类型 accountGroup（如 DEBIT_CARD / CREDIT / E_WALLET / INVESTMENT / STORED_VALUE / CASH），不得按名称自动推断。"
+                    )
+                }
+                val group = runCatching { AccountGroupType.valueOf(rawGroup.uppercase(Locale.ROOT)) }.getOrNull()
+                    ?: return rejected(command, "INVALID_ARGUMENT", "未知账户类型「$rawGroup」。")
+                val isLiability = command.liability ?: group.defaultLiability
                 val id = port.savePaymentAccount(
                     PaymentAccountEntity(
                         name = name,
                         groupType = group,
-                        institution = "",
+                        institution = command.institution.trim(),
+                        lastFour = command.lastFour.trim(),
                         iconKey = "wallet",
                         colorHex = DEFAULT_COLOR_HEX,
-                        isLiability = group.defaultLiability
+                        isLiability = isLiability
                     )
                 )
                 succeeded(
@@ -699,71 +739,32 @@ internal class ProjectCapabilityToolExecutor(
 
     // === 2. 资产盘点与订阅/耐用物折旧管理 ===
 
-    suspend fun executeAsset(command: ManageAssetCommand): LedgerToolResult {
+    suspend fun executeAsset(
+        session: LedgerHarnessSession,
+        command: ManageAssetCommand
+    ): LedgerToolResult {
         val port = gateway.capabilityPort ?: return unavailable(command)
-        return runSafely(command) {
+        val body: suspend () -> LedgerToolResult = {
             when (command.action) {
                 AssetToolAction.LIST_SNAPSHOTS -> {
                     val periods = port.getSnapshotPeriods()
                     if (periods.isEmpty()) {
-                        return@runSafely succeeded(command, message = "暂无资产盘点记录", dataSummary = "尚未创建任何资产盘点快照")
-                    }
-                    val lines = periods.take(10).map { p ->
-                        val v = AssetSnapshotEngine.evaluatePeriod(p.entries)
-                        val date = FormatUtils.formatFullDate(p.period.recordedAtMillis)
-                        "$date ${p.period.title}：净资产 ${FormatUtils.formatYuan(v.netWorthCents)}（资产 ${FormatUtils.formatYuan(v.totalAssetsCents)} / 负债 ${FormatUtils.formatYuan(v.totalLiabilitiesCents)}，${v.activeAccountCount} 个在用账户）"
-                    }
-                    succeeded(
-                        command = command,
-                        message = "共查询到 ${periods.size} 期资产盘点",
-                        dataSummary = lines.joinToString("\n")
-                    )
-                }
-
-                AssetToolAction.CREATE_SNAPSHOT -> {
-                    if (command.snapshotEntries.isEmpty()) {
-                        return@runSafely rejected(command, "INVALID_ARGUMENT", "创建资产盘点至少需要提供一个账户余额条目。")
-                    }
-                    if (command.snapshotEntries.values.any { it < 0L }) {
-                        return@runSafely rejected(command, "INVALID_ARGUMENT", "账户盘点余额不能为负数（负债账户请填正数金额）。")
-                    }
-                    val now = clock()
-                    val recordedAt = parseOptionalIsoDate(command.startDateIso, now)
-                    val accounts = port.getAllAccounts().filterNot { it.isArchived }
-                    val draftEntries = command.snapshotEntries.entries.map { (rawName, cents) ->
-                        val trimmed = rawName.trim()
-                        val matched = resolveUniqueByName(accounts, trimmed) { it.name }
-                        val group = matched?.groupType ?: inferAccountGroup(trimmed)
-                        DraftSnapshotEntry(
-                            accountId = matched?.id ?: 0L,
-                            accountName = matched?.name ?: trimmed,
-                            groupType = group,
-                            iconKey = matched?.iconKey ?: "wallet",
-                            colorHex = matched?.colorHex ?: DEFAULT_COLOR_HEX,
-                            balanceCents = cents,
-                            isLiability = matched?.isLiability ?: group.defaultLiability,
-                            note = ""
+                        succeeded(command, message = "暂无资产盘点记录", dataSummary = "尚未创建任何资产盘点快照")
+                    } else {
+                        val lines = periods.take(10).map { p ->
+                            val v = AssetSnapshotEngine.evaluatePeriod(p.entries)
+                            val date = FormatUtils.formatFullDate(p.period.recordedAtMillis)
+                            "$date ${p.period.title}：净资产 ${FormatUtils.formatYuan(v.netWorthCents)}（资产 ${FormatUtils.formatYuan(v.totalAssetsCents)} / 负债 ${FormatUtils.formatYuan(v.totalLiabilitiesCents)}，${v.activeAccountCount} 个在用账户）"
+                        }
+                        succeeded(
+                            command = command,
+                            message = "共查询到 ${periods.size} 期资产盘点",
+                            dataSummary = lines.joinToString("\n")
                         )
                     }
-                    val title = command.name.trim().ifBlank { "${FormatUtils.formatShortDate(recordedAt)} 资产盘点" }
-                    val periodId = port.saveSnapshotPeriod(
-                        periodId = null,
-                        title = title,
-                        recordedAtMillis = recordedAt,
-                        note = command.note.trim(),
-                        entries = draftEntries
-                    )
-                    val assets = draftEntries.filterNot { it.isLiability }.sumOf { it.balanceCents }
-                    val liabilities = draftEntries.filter { it.isLiability }.sumOf { it.balanceCents }
-                    val net = assets - liabilities
-                    val summary = "总资产 ${FormatUtils.formatYuan(assets)}，总负债 ${FormatUtils.formatYuan(liabilities)}，净资产 ${FormatUtils.formatYuan(net)}（${draftEntries.size} 个账户）"
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("asset_snapshot", periodId.toString(), null, null, "新建资产盘点「$title」")),
-                        message = "已创建资产盘点「$title」，净资产 ${FormatUtils.formatYuan(net)}",
-                        dataSummary = summary
-                    )
                 }
+
+                AssetToolAction.CREATE_SNAPSHOT -> handleCreateSnapshot(port, command)
 
                 AssetToolAction.LIST_ITEMS -> {
                     val items = port.getAmortizationItems()
@@ -771,139 +772,257 @@ internal class ProjectCapabilityToolExecutor(
                     val active = subscriptions.count { it.status == AmortizationStatus.ACTIVE }
                     val counts = "订阅中 $active 项，已停用 ${subscriptions.size - active} 项，耐用物品 ${items.size - subscriptions.size} 项"
                     if (items.isEmpty()) {
-                        return@runSafely succeeded(command, message = "暂无订阅或耐用物品记录", dataSummary = counts)
-                    }
-                    val lines = items.map { item ->
-                        val acct = item.accountLabel.takeIf { it.isNotBlank() }?.let { "[$it]" }.orEmpty()
-                        val dailyCents = if (item.cycleDays > 0) item.purchasePriceCents / item.cycleDays else 0L
-                        val useStr = if (item.usageCount > 0) "，已用 ${item.usageCount} 次" else ""
-                        "[${item.itemType.label}] ${item.name}$acct · ${FormatUtils.formatYuan(item.purchasePriceCents)} / ${item.billingCycleLabel}（日均约 ${FormatUtils.formatYuan(dailyCents)}，${item.status.label}$useStr）"
-                    }
-                    succeeded(
-                        command = command,
-                        message = counts,
-                        dataSummary = lines.joinToString("\n", prefix = "$counts\n")
-                    )
-                }
-
-                AssetToolAction.CREATE_ITEM -> {
-                    val name = command.name.trim()
-                    val amount = command.amountCents
-                    if (name.isEmpty()) return@runSafely rejected(command, "INVALID_ARGUMENT", "物品/订阅名称不能为空。")
-                    if (amount == null || amount <= 0L) {
-                        return@runSafely rejected(command, "INVALID_ARGUMENT", "物品/订阅金额必须大于 0。")
-                    }
-                    val now = clock()
-                    val type = parseAmortizationType(command.itemType)
-                    val cycleDays = command.cycleDays?.takeIf { it > 0 }
-                        ?: if (type == AmortizationItemType.DURABLE_ASSET) 1095 else 30
-                    val cycleLabel = formatCycleLabel(type, cycleDays)
-                    val purchaseDate = parseOptionalIsoDate(command.startDateIso, now)
-                    val entity = AmortizationItemEntity(
-                        name = name,
-                        itemType = type,
-                        categoryLabel = command.categoryLabel.trim().ifBlank {
-                            if (type == AmortizationItemType.DURABLE_ASSET) "数码产品" else "软件服务"
-                        },
-                        iconKey = if (type == AmortizationItemType.DURABLE_ASSET) "devices" else "subscriptions",
-                        colorHex = DEFAULT_COLOR_HEX,
-                        purchasePriceCents = amount,
-                        purchaseDateMillis = purchaseDate,
-                        cycleDays = cycleDays,
-                        billingCycleLabel = cycleLabel,
-                        autoRenew = if (type == AmortizationItemType.DURABLE_ASSET) false else command.autoRenew,
-                        status = AmortizationStatus.ACTIVE,
-                        note = command.note.trim(),
-                        accountLabel = command.accountLabel.trim()
-                    )
-                    val savedId = port.saveAmortizationItem(entity)
-                    val dailyCents = amount / cycleDays.coerceAtLeast(1)
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("amortization_item", savedId.toString(), null, null, "新建${type.label}「$name」")),
-                        message = "已添加${type.label}「$name」（${FormatUtils.formatYuan(amount)} / $cycleLabel）",
-                        dataSummary = "日均摊销约 ${FormatUtils.formatYuan(dailyCents)}"
-                    )
-                }
-
-                AssetToolAction.UPDATE_ITEM -> {
-                    val target = findAmortizationItem(port, command)
-                        ?: return@runSafely notFoundOrAmbiguousItem(port, command)
-                    val nextCycle = command.cycleDays?.takeIf { it > 0 } ?: target.cycleDays
-                    val updated = target.copy(
-                        purchasePriceCents = command.amountCents?.takeIf { it > 0L } ?: target.purchasePriceCents,
-                        cycleDays = nextCycle,
-                        billingCycleLabel = if (command.cycleDays != null) formatCycleLabel(target.itemType, nextCycle) else target.billingCycleLabel,
-                        purchaseDateMillis = command.startDateIso?.takeIf { it.isNotBlank() }?.let {
-                            parseOptionalIsoDate(it, target.purchaseDateMillis)
-                        } ?: target.purchaseDateMillis,
-                        categoryLabel = command.categoryLabel.trim().ifBlank { target.categoryLabel },
-                        accountLabel = command.accountLabel.trim().ifBlank { target.accountLabel },
-                        autoRenew = command.autoRenew,
-                        note = command.note.trim().ifBlank { target.note }
-                    )
-                    port.saveAmortizationItem(updated)
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("amortization_item", target.id.toString(), null, null, "更新「${target.name}」")),
-                        message = "已更新「${target.name}」（${FormatUtils.formatYuan(updated.purchasePriceCents)} / ${updated.billingCycleLabel}）"
-                    )
-                }
-
-                AssetToolAction.INCREMENT_USE -> {
-                    val target = findAmortizationItem(port, command)
-                        ?: return@runSafely notFoundOrAmbiguousItem(port, command)
-                    port.incrementAmortizationUsage(target.id)
-                    val nextCount = target.usageCount + 1
-                    val perUseCents = target.purchasePriceCents / nextCount
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("amortization_item", target.id.toString(), target.usageCount.toString(), nextCount.toString(), "使用次数 +1")),
-                        message = "已为「${target.name}」记录使用 1 次（累计 $nextCount 次）",
-                        dataSummary = "单次使用成本约 ${FormatUtils.formatYuan(perUseCents)}"
-                    )
-                }
-
-                AssetToolAction.DELETE_ITEM -> {
-                    val target = findAmortizationItem(port, command)
-                        ?: return@runSafely notFoundOrAmbiguousItem(port, command)
-                    val scopeKey = "asset_item:${target.id}"
-                    val confirmationId = command.confirmationId
-                    if (confirmationId == null) {
-                        val challenge = confirmationGate.issueConfirmation(
-                            tool = command.tool,
-                            scopeKey = scopeKey,
-                            title = "删除物品/订阅",
-                            summary = "将永久删除「${target.name}」（${target.itemType.label}，${FormatUtils.formatYuan(target.purchasePriceCents)}），删除后无法恢复。",
-                            affectedCount = 1
-                        )
-                        return@runSafely LedgerToolResult(
-                            operationId = command.operationId,
-                            tool = command.tool,
-                            status = LedgerToolStatus.REQUIRES_CONFIRMATION,
-                            confirmation = challenge,
-                            message = "删除物品/订阅不可逆，需要用户在原生弹窗中二次确认。"
+                        succeeded(command, message = "暂无订阅或耐用物品记录", dataSummary = counts)
+                    } else {
+                        val lines = items.map { item ->
+                            val acct = item.accountLabel.takeIf { it.isNotBlank() }?.let { "[$it]" }.orEmpty()
+                            val dailyCents = if (item.cycleDays > 0) item.purchasePriceCents / item.cycleDays else 0L
+                            val useStr = if (item.usageCount > 0) "，已用 ${item.usageCount} 次" else ""
+                            "[${item.itemType.label}] ${item.name}$acct · ${FormatUtils.formatYuan(item.purchasePriceCents)} / ${item.billingCycleLabel}（日均约 ${FormatUtils.formatYuan(dailyCents)}，${item.status.label}$useStr）"
+                        }
+                        succeeded(
+                            command = command,
+                            message = counts,
+                            dataSummary = lines.joinToString("\n", prefix = "$counts\n")
                         )
                     }
-                    if (!confirmationGate.consumeConfirmation(confirmationId, command.tool, scopeKey)) {
-                        return@runSafely rejected(command, "INVALID_CONFIRMATION", "确认凭证无效、已过期或与当前删除对象不匹配。")
-                    }
-                    port.deleteAmortizationItem(target)
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("amortization_item", target.id.toString(), target.name, null, "删除「${target.name}」")),
-                        message = "已删除${target.itemType.label}「${target.name}」"
-                    )
                 }
+
+                AssetToolAction.CREATE_ITEM -> handleCreateItem(port, command)
+                AssetToolAction.UPDATE_ITEM -> handleUpdateItem(port, command)
+                AssetToolAction.INCREMENT_USE -> handleIncrementUse(port, command)
+                AssetToolAction.DELETE_ITEM -> handleDeleteItem(port, command)
             }
         }
+        return when (command.action) {
+            AssetToolAction.LIST_SNAPSHOTS,
+            AssetToolAction.LIST_ITEMS -> runSafely(command, body)
+            AssetToolAction.CREATE_SNAPSHOT,
+            AssetToolAction.CREATE_ITEM,
+            AssetToolAction.UPDATE_ITEM,
+            AssetToolAction.INCREMENT_USE,
+            AssetToolAction.DELETE_ITEM -> runIdempotentWrite(session, command, body)
+        }
+    }
+
+    private suspend fun handleCreateSnapshot(
+        port: ProjectCapabilityPort,
+        command: ManageAssetCommand
+    ): LedgerToolResult {
+        if (command.snapshotEntries.isEmpty()) {
+            return rejected(command, "INVALID_ARGUMENT", "创建资产盘点至少需要提供一个账户余额条目。")
+        }
+        if (command.snapshotEntries.values.any { it < 0L }) {
+            return rejected(command, "INVALID_ARGUMENT", "账户盘点余额不能为负数（负债账户请填正数金额）。")
+        }
+        val now = clock()
+        val recordedAt = parseOptionalIsoDate(command.startDateIso, now)
+        val accounts = port.getAllAccounts().filterNot { it.isArchived }
+        val seenAccountIds = mutableSetOf<Long>()
+        val draftEntries = mutableListOf<DraftSnapshotEntry>()
+        for ((rawName, cents) in command.snapshotEntries) {
+            val trimmed = rawName.trim()
+            if (trimmed.isEmpty()) {
+                return rejected(command, "INVALID_ARGUMENT", "资产盘点账户名称不能为空。")
+            }
+            val matched = resolveUniqueByName(accounts, trimmed) { it.name }
+                ?: return ambiguousOrNotFound(
+                    command,
+                    "支付账户",
+                    trimmed,
+                    accounts.filter { it.name.contains(trimmed, ignoreCase = true) }.map { it.name }
+                )
+            if (!seenAccountIds.add(matched.id)) {
+                return rejected(command, "INVALID_ARGUMENT", "资产盘点中存在重复指向账户「${matched.name}」的条目。")
+            }
+            draftEntries += DraftSnapshotEntry(
+                accountId = matched.id,
+                accountName = matched.name,
+                groupType = matched.groupType,
+                iconKey = matched.iconKey,
+                colorHex = matched.colorHex,
+                balanceCents = cents,
+                isLiability = matched.isLiability,
+                note = ""
+            )
+        }
+        val title = command.name.trim().ifBlank { "${FormatUtils.formatShortDate(recordedAt)} 资产盘点" }
+        val periodId = port.saveSnapshotPeriod(
+            periodId = null,
+            title = title,
+            recordedAtMillis = recordedAt,
+            note = command.note.trim(),
+            entries = draftEntries
+        )
+        val assets = draftEntries.filterNot { it.isLiability }.sumOf { it.balanceCents }
+        val liabilities = draftEntries.filter { it.isLiability }.sumOf { it.balanceCents }
+        val net = assets - liabilities
+        val summary = "总资产 ${FormatUtils.formatYuan(assets)}，总负债 ${FormatUtils.formatYuan(liabilities)}，净资产 ${FormatUtils.formatYuan(net)}（${draftEntries.size} 个账户）"
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("asset_snapshot", periodId.toString(), null, null, "新建资产盘点「$title」")),
+            message = "已创建资产盘点「$title」，净资产 ${FormatUtils.formatYuan(net)}",
+            dataSummary = summary
+        )
+    }
+
+    private suspend fun handleCreateItem(
+        port: ProjectCapabilityPort,
+        command: ManageAssetCommand
+    ): LedgerToolResult {
+        val name = command.name.trim()
+        val amount = command.amountCents
+        if (name.isEmpty()) return rejected(command, "INVALID_ARGUMENT", "物品/订阅名称不能为空。")
+        if (amount == null || amount <= 0L) {
+            return rejected(command, "INVALID_ARGUMENT", "物品/订阅金额必须大于 0。")
+        }
+        val parsedStatus = command.status?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            parseAmortizationStatus(raw)
+                ?: return rejected(command, "INVALID_ARGUMENT", "不支持的物品/订阅状态「$raw」，可选：ACTIVE / IDLE(PAUSED) / RETIRED / SOLD。")
+        } ?: AmortizationStatus.ACTIVE
+        val now = clock()
+        val type = parseAmortizationType(command.itemType)
+            ?: return rejected(
+                command,
+                "INVALID_ARGUMENT",
+                "不支持的物品/订阅类型「${command.itemType}」，可选：SUBSCRIPTION / DURABLE_ASSET。"
+            )
+        val cycleDays = command.cycleDays?.takeIf { it > 0 }
+            ?: if (type == AmortizationItemType.DURABLE_ASSET) 1095 else 30
+        val cycleLabel = formatCycleLabel(type, cycleDays)
+        val purchaseDate = parseOptionalIsoDate(command.startDateIso, now)
+        val entity = AmortizationItemEntity(
+            name = name,
+            itemType = type,
+            categoryLabel = command.categoryLabel.trim().ifBlank {
+                if (type == AmortizationItemType.DURABLE_ASSET) "数码产品" else "软件服务"
+            },
+            iconKey = if (type == AmortizationItemType.DURABLE_ASSET) "devices" else "subscriptions",
+            colorHex = DEFAULT_COLOR_HEX,
+            purchasePriceCents = amount,
+            purchaseDateMillis = purchaseDate,
+            endDateMillis = if (parsedStatus == AmortizationStatus.RETIRED || parsedStatus == AmortizationStatus.SOLD) now else null,
+            cycleDays = cycleDays,
+            billingCycleLabel = cycleLabel,
+            autoRenew = if (type == AmortizationItemType.DURABLE_ASSET) false else (command.autoRenew ?: true),
+            status = parsedStatus,
+            note = command.note.trim(),
+            accountLabel = command.accountLabel.trim()
+        )
+        val savedId = port.saveAmortizationItem(entity)
+        val dailyCents = amount / cycleDays.coerceAtLeast(1)
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("amortization_item", savedId.toString(), null, null, "新建${type.label}「$name」")),
+            message = "已添加${type.label}「$name」（${FormatUtils.formatYuan(amount)} / $cycleLabel）",
+            dataSummary = "日均摊销约 ${FormatUtils.formatYuan(dailyCents)}"
+        )
+    }
+
+    private suspend fun handleUpdateItem(
+        port: ProjectCapabilityPort,
+        command: ManageAssetCommand
+    ): LedgerToolResult {
+        val target = findAmortizationItem(port, command)
+            ?: return notFoundOrAmbiguousItem(port, command)
+        val nextStatus = command.status?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            parseAmortizationStatus(raw)
+                ?: return rejected(command, "INVALID_ARGUMENT", "不支持的物品/订阅状态「$raw」，可选：ACTIVE / IDLE(PAUSED) / RETIRED / SOLD。")
+        } ?: target.status
+        val nextCycle = command.cycleDays?.takeIf { it > 0 } ?: target.cycleDays
+        val nextEndDate = when {
+            nextStatus == AmortizationStatus.RETIRED || nextStatus == AmortizationStatus.SOLD ->
+                target.endDateMillis ?: clock()
+            nextStatus == AmortizationStatus.ACTIVE -> null
+            else -> target.endDateMillis
+        }
+        val nextAutoRenew = if (target.itemType == AmortizationItemType.DURABLE_ASSET) {
+            false
+        } else {
+            command.autoRenew ?: target.autoRenew
+        }
+        val updated = target.copy(
+            purchasePriceCents = command.amountCents?.takeIf { it > 0L } ?: target.purchasePriceCents,
+            cycleDays = nextCycle,
+            billingCycleLabel = if (command.cycleDays != null) formatCycleLabel(target.itemType, nextCycle) else target.billingCycleLabel,
+            purchaseDateMillis = command.startDateIso?.takeIf { it.isNotBlank() }?.let {
+                parseOptionalIsoDate(it, target.purchaseDateMillis)
+            } ?: target.purchaseDateMillis,
+            endDateMillis = nextEndDate,
+            categoryLabel = command.categoryLabel.trim().ifBlank { target.categoryLabel },
+            accountLabel = command.accountLabel.trim().ifBlank { target.accountLabel },
+            autoRenew = nextAutoRenew,
+            status = nextStatus,
+            note = command.note.trim().ifBlank { target.note }
+        )
+        port.saveAmortizationItem(updated)
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("amortization_item", target.id.toString(), null, null, "更新「${target.name}」")),
+            message = "已更新「${target.name}」（${FormatUtils.formatYuan(updated.purchasePriceCents)} / ${updated.billingCycleLabel}，${updated.status.label}）"
+        )
+    }
+
+    private suspend fun handleIncrementUse(
+        port: ProjectCapabilityPort,
+        command: ManageAssetCommand
+    ): LedgerToolResult {
+        val target = findAmortizationItem(port, command)
+            ?: return notFoundOrAmbiguousItem(port, command)
+        port.incrementAmortizationUsage(target.id)
+        val nextCount = target.usageCount + 1
+        val perUseCents = target.purchasePriceCents / nextCount
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("amortization_item", target.id.toString(), target.usageCount.toString(), nextCount.toString(), "使用次数 +1")),
+            message = "已为「${target.name}」记录使用 1 次（累计 $nextCount 次）",
+            dataSummary = "单次使用成本约 ${FormatUtils.formatYuan(perUseCents)}"
+        )
+    }
+
+    private suspend fun handleDeleteItem(
+        port: ProjectCapabilityPort,
+        command: ManageAssetCommand
+    ): LedgerToolResult {
+        val target = findAmortizationItem(port, command)
+            ?: return notFoundOrAmbiguousItem(port, command)
+        val scopeKey = "asset_item:${target.id}"
+        val confirmationId = command.confirmationId
+        if (confirmationId == null) {
+            val challenge = confirmationGate.issueConfirmation(
+                tool = command.tool,
+                scopeKey = scopeKey,
+                title = "删除物品/订阅",
+                summary = "将永久删除「${target.name}」（${target.itemType.label}，${FormatUtils.formatYuan(target.purchasePriceCents)}），删除后无法恢复。",
+                affectedCount = 1
+            )
+            return LedgerToolResult(
+                operationId = command.operationId,
+                tool = command.tool,
+                status = LedgerToolStatus.REQUIRES_CONFIRMATION,
+                confirmation = challenge,
+                message = "删除物品/订阅不可逆，需要用户在原生弹窗中二次确认。"
+            )
+        }
+        if (!confirmationGate.consumeConfirmation(confirmationId, command.tool, scopeKey)) {
+            return rejected(command, "INVALID_CONFIRMATION", "确认凭证无效、已过期或与当前删除对象不匹配。")
+        }
+        port.deleteAmortizationItem(target)
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("amortization_item", target.id.toString(), target.name, null, "删除「${target.name}」")),
+            message = "已删除${target.itemType.label}「${target.name}」"
+        )
     }
 
     // === 3. 周期账单管理 ===
 
-    suspend fun executeRecurring(command: ManageRecurringCommand): LedgerToolResult {
+    suspend fun executeRecurring(
+        session: LedgerHarnessSession,
+        command: ManageRecurringCommand
+    ): LedgerToolResult {
         val port = gateway.capabilityPort ?: return unavailable(command)
-        return runSafely(command) {
+        val body: suspend () -> LedgerToolResult = {
             val now = clock()
             when (command.action) {
                 RecurringToolAction.LIST -> {
@@ -931,128 +1050,170 @@ internal class ProjectCapabilityToolExecutor(
                     )
                 }
 
-                RecurringToolAction.CREATE -> {
-                    val name = command.name.trim()
-                    if (name.isEmpty()) return@runSafely rejected(command, "INVALID_ARGUMENT", "周期账单名称不能为空。")
-                    val fixedAmountCents = command.amountCents
-                    if (!command.variableAmount && (fixedAmountCents == null || fixedAmountCents <= 0L)) {
-                        return@runSafely rejected(command, "INVALID_ARGUMENT", "固定金额周期账单需提供大于 0 的金额。")
-                    }
-                    val (cycle, interval) = parseRecurringCycle(command.frequency, command.intervalDays)
-                    val categories = port.getAllCategories().filterNot {
-                        it.isArchived || PendingCategories.isPendingCategoryId(it.id)
-                    }
-                    val categoryId = command.categoryName.trim().takeIf { it.isNotEmpty() }?.let { cn ->
-                        resolveUniqueByName(categories.filter { it.rootType == RootType.EXPENSE }, cn) { it.name }?.id
-                    } ?: PendingCategories.idFor(RootType.EXPENSE)
-                    val defaultLedgerId = port.getAllLedgers().filterNot { it.isArchived }
-                        .firstOrNull { it.isDefault }?.id
-                    val rule = RecurringBillEntity(
-                        title = name,
-                        rootType = RootType.EXPENSE,
-                        amountCents = if (command.variableAmount) 0L else command.amountCents!!,
-                        categoryId = categoryId,
-                        merchant = name,
-                        note = command.note.trim(),
-                        ledgerId = defaultLedgerId,
-                        cycle = cycle,
-                        intervalCount = interval,
-                        startAtMillis = now,
-                        variableAmount = command.variableAmount,
-                        accountLabel = command.accountLabel.trim()
-                    )
-                    val ruleId = port.saveRecurringBill(rule, now)
-                    val amtLabel = if (command.variableAmount) "可变金额" else FormatUtils.formatYuan(rule.amountCents)
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("recurring_bill", ruleId.toString(), null, null, "新建周期账单「$name」")),
-                        message = "已创建周期账单「$name」（${cycle.label}，$amtLabel）"
-                    )
-                }
-
-                RecurringToolAction.CONFIRM_DUE -> {
-                    port.generateDueRecurringOccurrences(now, zoneId())
-                    val billsById = port.getRecurringBills().associateBy { it.id }
-                    val pending = port.getRecurringOccurrences().filter { it.status == RecurringOccurrenceStatus.PENDING }
-                    val target = resolvePendingOccurrence(pending, billsById, command.name, command.accountLabel)
-                        ?: return@runSafely rejected(
-                            command,
-                            "NOT_FOUND_OR_AMBIGUOUS",
-                            if (pending.isEmpty()) "当前没有待确认的周期账单预期。"
-                            else "未能唯一匹配待确认周期账单「${command.name}」，请指定具体名称。"
-                        )
-                    val rule = billsById[target.ruleId]
-                    val actualCents = if (rule?.variableAmount == true) command.amountCents else null
-                    val txId = port.confirmRecurringOccurrence(target.id, now, actualCents)
-                    val finalAmt = actualCents ?: target.amountCents
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("recurring_occurrence", target.id.toString(), "PENDING", "CONFIRMED", "确认入账 tx#$txId")),
-                        message = "已确认周期账单「${target.title}」（${target.periodKey}，${FormatUtils.formatYuan(finalAmt)}）入账"
-                    )
-                }
-
-                RecurringToolAction.SKIP_DUE -> {
-                    port.generateDueRecurringOccurrences(now, zoneId())
-                    val billsById = port.getRecurringBills().associateBy { it.id }
-                    val pending = port.getRecurringOccurrences().filter { it.status == RecurringOccurrenceStatus.PENDING }
-                    val target = resolvePendingOccurrence(pending, billsById, command.name, command.accountLabel)
-                        ?: return@runSafely rejected(
-                            command,
-                            "NOT_FOUND_OR_AMBIGUOUS",
-                            if (pending.isEmpty()) "当前没有待确认的周期账单预期。"
-                            else "未能唯一匹配要跳过的周期账单「${command.name}」，请指定具体名称。"
-                        )
-                    port.skipRecurringOccurrence(target.id, now)
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("recurring_occurrence", target.id.toString(), "PENDING", "SKIPPED", "跳过本期预期")),
-                        message = "已跳过本期周期账单「${target.title}」（${target.periodKey}）"
-                    )
-                }
-
-                RecurringToolAction.CANCEL -> {
-                    val activeBills = port.getRecurringBills().filter { it.enabled && it.cancelledAtMillis == null }
-                    val name = command.name.trim()
-                    if (name.isEmpty()) return@runSafely rejected(command, "INVALID_ARGUMENT", "请提供要取消的周期账单名称。")
-                    val pool = if (command.accountLabel.isNotBlank()) {
-                        activeBills.filter { it.accountLabel.equals(command.accountLabel.trim(), ignoreCase = true) }
-                            .ifEmpty { activeBills }
-                    } else activeBills
-                    val rule = resolveUniqueByName(pool, name) { it.title }
-                        ?: return@runSafely ambiguousOrNotFound(command, "周期账单", name, pool.filter { it.title.contains(name, ignoreCase = true) }.map { it.title })
-                    val scopeKey = "recurring_rule:${rule.id}"
-                    val confirmationId = command.confirmationId
-                    if (confirmationId == null) {
-                        val pendingCount = port.getRecurringOccurrences()
-                            .count { it.ruleId == rule.id && it.status == RecurringOccurrenceStatus.PENDING }
-                        val challenge = confirmationGate.issueConfirmation(
-                            tool = command.tool,
-                            scopeKey = scopeKey,
-                            title = "取消周期账单规则",
-                            summary = "将停用周期规则「${rule.title}」（${rule.cycle.label}）并取消 $pendingCount 笔待确认预期，已入账历史流水保持不变。",
-                            affectedCount = pendingCount.coerceAtLeast(1)
-                        )
-                        return@runSafely LedgerToolResult(
-                            operationId = command.operationId,
-                            tool = command.tool,
-                            status = LedgerToolStatus.REQUIRES_CONFIRMATION,
-                            confirmation = challenge,
-                            message = "取消周期账单规则不可逆，需要用户在原生弹窗中二次确认。"
-                        )
-                    }
-                    if (!confirmationGate.consumeConfirmation(confirmationId, command.tool, scopeKey)) {
-                        return@runSafely rejected(command, "INVALID_CONFIRMATION", "确认凭证无效、已过期或与当前取消对象不匹配。")
-                    }
-                    port.cancelRecurringBill(rule.id, now)
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("recurring_bill", rule.id.toString(), "ENABLED", "CANCELLED", "取消周期规则「${rule.title}」")),
-                        message = "已取消周期账单规则「${rule.title}」"
-                    )
-                }
+                RecurringToolAction.CREATE -> handleCreateRecurring(port, command, now)
+                RecurringToolAction.CONFIRM_DUE -> handleConfirmDueRecurring(port, command, now)
+                RecurringToolAction.SKIP_DUE -> handleSkipDueRecurring(port, command, now)
+                RecurringToolAction.CANCEL -> handleCancelRecurring(port, command, now)
             }
         }
+        return if (command.action == RecurringToolAction.LIST) {
+            runSafely(command, body)
+        } else {
+            runIdempotentWrite(session, command, body)
+        }
+    }
+
+    private suspend fun handleCreateRecurring(
+        port: ProjectCapabilityPort,
+        command: ManageRecurringCommand,
+        now: Long
+    ): LedgerToolResult {
+        val name = command.name.trim()
+        if (name.isEmpty()) return rejected(command, "INVALID_ARGUMENT", "周期账单名称不能为空。")
+        val fixedAmountCents = command.amountCents
+        if (!command.variableAmount && (fixedAmountCents == null || fixedAmountCents <= 0L)) {
+            return rejected(command, "INVALID_ARGUMENT", "固定金额周期账单需提供大于 0 的金额。")
+        }
+        val (cycle, interval) = parseRecurringCycle(command.frequency, command.intervalDays)
+            ?: return rejected(
+                command,
+                "INVALID_ARGUMENT",
+                "不支持的周期频率「${command.frequency}」，可选：DAILY / WEEKLY / MONTHLY / QUARTERLY / YEARLY / CUSTOM_DAYS（或提供正整数 intervalDays）。"
+            )
+        val categories = port.getAllCategories().filterNot {
+            it.isArchived || PendingCategories.isPendingCategoryId(it.id)
+        }
+        val expenseCategories = categories.filter { it.rootType == RootType.EXPENSE }
+        val categoryId = if (command.categoryName.isNotBlank()) {
+            val cn = command.categoryName.trim()
+            val matched = resolveUniqueByName(expenseCategories, cn) { it.name }
+                ?: return ambiguousOrNotFound(
+                    command,
+                    "分类",
+                    cn,
+                    expenseCategories.filter { it.name.contains(cn, ignoreCase = true) }.map { it.name }
+                )
+            matched.id
+        } else {
+            PendingCategories.idFor(RootType.EXPENSE)
+        }
+        val defaultLedgerId = port.getAllLedgers().filterNot { it.isArchived }
+            .firstOrNull { it.isDefault }?.id
+        val rule = RecurringBillEntity(
+            title = name,
+            rootType = RootType.EXPENSE,
+            amountCents = if (command.variableAmount) 0L else command.amountCents!!,
+            categoryId = categoryId,
+            merchant = name,
+            note = command.note.trim(),
+            ledgerId = defaultLedgerId,
+            cycle = cycle,
+            intervalCount = interval,
+            startAtMillis = now,
+            variableAmount = command.variableAmount,
+            accountLabel = command.accountLabel.trim()
+        )
+        val ruleId = port.saveRecurringBill(rule, now)
+        val amtLabel = if (command.variableAmount) "可变金额" else FormatUtils.formatYuan(rule.amountCents)
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("recurring_bill", ruleId.toString(), null, null, "新建周期账单「$name」")),
+            message = "已创建周期账单「$name」（${cycle.label}，$amtLabel）"
+        )
+    }
+
+    private suspend fun handleConfirmDueRecurring(
+        port: ProjectCapabilityPort,
+        command: ManageRecurringCommand,
+        now: Long
+    ): LedgerToolResult {
+        port.generateDueRecurringOccurrences(now, zoneId())
+        val billsById = port.getRecurringBills().associateBy { it.id }
+        val pending = port.getRecurringOccurrences().filter { it.status == RecurringOccurrenceStatus.PENDING }
+        val target = resolvePendingOccurrence(pending, billsById, command.name, command.accountLabel)
+            ?: return rejected(
+                command,
+                "NOT_FOUND_OR_AMBIGUOUS",
+                if (pending.isEmpty()) "当前没有待确认的周期账单预期。"
+                else "未能唯一匹配待确认周期账单「${command.name}」，请指定具体名称。"
+            )
+        val rule = billsById[target.ruleId]
+        val actualCents = if (rule?.variableAmount == true) command.amountCents else null
+        val txId = port.confirmRecurringOccurrence(target.id, now, actualCents)
+        val finalAmt = actualCents ?: target.amountCents
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("recurring_occurrence", target.id.toString(), "PENDING", "CONFIRMED", "确认入账 tx#$txId")),
+            message = "已确认周期账单「${target.title}」（${target.periodKey}，${FormatUtils.formatYuan(finalAmt)}）入账"
+        )
+    }
+
+    private suspend fun handleSkipDueRecurring(
+        port: ProjectCapabilityPort,
+        command: ManageRecurringCommand,
+        now: Long
+    ): LedgerToolResult {
+        port.generateDueRecurringOccurrences(now, zoneId())
+        val billsById = port.getRecurringBills().associateBy { it.id }
+        val pending = port.getRecurringOccurrences().filter { it.status == RecurringOccurrenceStatus.PENDING }
+        val target = resolvePendingOccurrence(pending, billsById, command.name, command.accountLabel)
+            ?: return rejected(
+                command,
+                "NOT_FOUND_OR_AMBIGUOUS",
+                if (pending.isEmpty()) "当前没有待确认的周期账单预期。"
+                else "未能唯一匹配要跳过的周期账单「${command.name}」，请指定具体名称。"
+            )
+        port.skipRecurringOccurrence(target.id, now)
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("recurring_occurrence", target.id.toString(), "PENDING", "SKIPPED", "跳过本期预期")),
+            message = "已跳过本期周期账单「${target.title}」（${target.periodKey}）"
+        )
+    }
+
+    private suspend fun handleCancelRecurring(
+        port: ProjectCapabilityPort,
+        command: ManageRecurringCommand,
+        now: Long
+    ): LedgerToolResult {
+        val activeBills = port.getRecurringBills().filter { it.enabled && it.cancelledAtMillis == null }
+        val name = command.name.trim()
+        if (name.isEmpty()) return rejected(command, "INVALID_ARGUMENT", "请提供要取消的周期账单名称。")
+        val pool = if (command.accountLabel.isNotBlank()) {
+            activeBills.filter { it.accountLabel.equals(command.accountLabel.trim(), ignoreCase = true) }
+                .ifEmpty { activeBills }
+        } else activeBills
+        val rule = resolveUniqueByName(pool, name) { it.title }
+            ?: return ambiguousOrNotFound(command, "周期账单", name, pool.filter { it.title.contains(name, ignoreCase = true) }.map { it.title })
+        val scopeKey = "recurring_rule:${rule.id}"
+        val confirmationId = command.confirmationId
+        if (confirmationId == null) {
+            val pendingCount = port.getRecurringOccurrences()
+                .count { it.ruleId == rule.id && it.status == RecurringOccurrenceStatus.PENDING }
+            val challenge = confirmationGate.issueConfirmation(
+                tool = command.tool,
+                scopeKey = scopeKey,
+                title = "取消周期账单规则",
+                summary = "将停用周期规则「${rule.title}」（${rule.cycle.label}）并取消 $pendingCount 笔待确认预期，已入账历史流水保持不变。",
+                affectedCount = pendingCount.coerceAtLeast(1)
+            )
+            return LedgerToolResult(
+                operationId = command.operationId,
+                tool = command.tool,
+                status = LedgerToolStatus.REQUIRES_CONFIRMATION,
+                confirmation = challenge,
+                message = "取消周期账单规则不可逆，需要用户在原生弹窗中二次确认。"
+            )
+        }
+        if (!confirmationGate.consumeConfirmation(confirmationId, command.tool, scopeKey)) {
+            return rejected(command, "INVALID_CONFIRMATION", "确认凭证无效、已过期或与当前取消对象不匹配。")
+        }
+        port.cancelRecurringBill(rule.id, now)
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("recurring_bill", rule.id.toString(), "ENABLED", "CANCELLED", "取消周期规则「${rule.title}」")),
+            message = "已取消周期账单规则「${rule.title}」"
+        )
     }
 
     // === 4. 常用记账模板管理 ===
@@ -1062,337 +1223,413 @@ internal class ProjectCapabilityToolExecutor(
         command: ManageTemplateCommand
     ): LedgerToolResult {
         val port = gateway.capabilityPort ?: return unavailable(command)
-        return runSafely(command) {
-            val templates = port.getTemplates()
-            when (command.action) {
-                TemplateToolAction.LIST -> {
-                    val cats = port.getAllCategories().associateBy { it.id }
-                    val summary = if (templates.isEmpty()) {
-                        "暂无常用记账模板"
-                    } else {
-                        templates.joinToString("\n") { t ->
-                            val catName = cats[t.categoryId]?.name ?: PendingCategories.NAME
-                            "• ${t.name}：${t.rootType.label} ${FormatUtils.formatYuan(t.amountCents)} · $catName（已用 ${t.useCount} 次）"
-                        }
+        return when (command.action) {
+            TemplateToolAction.LIST -> runSafely(command) {
+                val templates = port.getTemplates()
+                val cats = port.getAllCategories().associateBy { it.id }
+                val summary = if (templates.isEmpty()) {
+                    "暂无常用记账模板"
+                } else {
+                    templates.joinToString("\n") { t ->
+                        val catName = cats[t.categoryId]?.name ?: PendingCategories.NAME
+                        "• ${t.name}：${t.rootType.label} ${FormatUtils.formatYuan(t.amountCents)} · $catName（已用 ${t.useCount} 次）"
                     }
-                    succeeded(
-                        command = command,
-                        message = "共查询到 ${templates.size} 个常用模板",
-                        dataSummary = summary
-                    )
                 }
+                succeeded(
+                    command = command,
+                    message = "共查询到 ${templates.size} 个常用模板",
+                    dataSummary = summary
+                )
+            }
 
-                TemplateToolAction.CREATE -> {
-                    val name = command.name.trim()
-                    val amount = command.amountCents
-                    if (name.isEmpty()) return@runSafely rejected(command, "INVALID_ARGUMENT", "模板名称不能为空。")
-                    if (amount == null || amount <= 0L) {
-                        return@runSafely rejected(command, "INVALID_ARGUMENT", "模板金额必须大于 0。")
-                    }
-                    val rootType = command.rootKind.toEntityRootType()
-                    val categories = port.getAllCategories().filterNot {
-                        it.isArchived || PendingCategories.isPendingCategoryId(it.id)
-                    }
-                    val categoryId = command.categoryName.trim().takeIf { it.isNotEmpty() }?.let { cn ->
-                        resolveUniqueByName(categories.filter { it.rootType == rootType }, cn) { it.name }?.id
-                    } ?: PendingCategories.idFor(rootType)
-                    val accountId = command.accountName.trim().takeIf { it.isNotEmpty() }?.let { an ->
-                        resolveUniqueByName(port.getAllAccounts().filterNot { it.isArchived }, an) { it.name }?.id
-                    }
-                    val ledgerId = port.getAllLedgers().filterNot { it.isArchived }.firstOrNull { it.isDefault }?.id
-                    val savedId = port.saveTemplate(
-                        TemplateEntity(
-                            name = name,
-                            rootType = rootType,
-                            amountCents = amount,
-                            categoryId = categoryId,
-                            merchant = command.merchant.trim().ifBlank { name },
-                            paymentAccountId = accountId,
-                            note = command.note.trim(),
-                            ledgerId = ledgerId,
-                            createdAtMillis = clock()
-                        )
-                    )
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("template", savedId.toString(), null, null, "新建模板「$name」")),
-                        message = "已创建常用模板「$name」（${FormatUtils.formatYuan(amount)}）"
-                    )
-                }
+            TemplateToolAction.CREATE -> runIdempotentWrite(session, command) {
+                handleCreateTemplate(port, command)
+            }
 
-                TemplateToolAction.APPLY -> {
-                    val name = command.name.trim()
-                    if (name.isEmpty()) return@runSafely rejected(command, "INVALID_ARGUMENT", "请提供要使用的模板名称。")
-                    val tpl = resolveUniqueByName(templates, name) { it.name }
-                        ?: return@runSafely ambiguousOrNotFound(command, "模板", name, templates.filter { it.name.contains(name, ignoreCase = true) }.map { it.name })
-                    val amount = command.amountCents?.takeIf { it > 0L } ?: tpl.amountCents
-                    val payload = TransactionCreatePayload(
-                        rootKind = tpl.rootType.toLedgerRootKind(),
-                        amountCents = amount,
-                        occurredAtMillis = clock(),
-                        timePrecision = LedgerTimePrecision.MINUTE,
-                        categoryId = tpl.categoryId.takeUnless { PendingCategories.isPendingCategoryId(it) },
-                        merchant = command.merchant.trim().ifBlank { tpl.merchant.ifBlank { tpl.name } },
-                        note = command.note.trim().ifBlank { tpl.note },
-                        ledgerIds = listOfNotNull(tpl.ledgerId),
-                        paymentAccountId = tpl.paymentAccountId,
-                        platformId = tpl.platformId,
-                        personId = tpl.personId
+            TemplateToolAction.APPLY -> runTemplateApply(session, command) { now ->
+                val name = command.name.trim()
+                if (name.isEmpty()) {
+                    return@runTemplateApply TemplateApplyPreparation.Rejected(
+                        rejected(command, "INVALID_ARGUMENT", "请提供要使用的模板名称。")
                     )
-                    val createResult = createTransactionForCommand(
-                        session,
-                        command,
-                        "tpl_${tpl.id}_${command.operationId}",
-                        payload
-                    )
-                    if (createResult.status == LedgerToolStatus.SUCCEEDED && !createResult.idempotentReplay) {
-                        port.markTemplateUsed(tpl.id)
-                    }
-                    if (createResult.status == LedgerToolStatus.SUCCEEDED) {
-                        createResult.copy(
-                            message = "已按模板「${tpl.name}」记账 ${FormatUtils.formatYuan(amount)}"
-                        )
-                    } else {
-                        createResult
-                    }
                 }
+                val templates = port.getTemplates()
+                val tpl = resolveUniqueByName(templates, name) { it.name }
+                    ?: return@runTemplateApply TemplateApplyPreparation.Rejected(
+                        ambiguousOrNotFound(
+                            command,
+                            "模板",
+                            name,
+                            templates.filter { it.name.contains(name, ignoreCase = true) }.map { it.name }
+                        )
+                    )
+                val amount = command.amountCents?.takeIf { it > 0L } ?: tpl.amountCents
+                val payload = TransactionCreatePayload(
+                    rootKind = tpl.rootType.toLedgerRootKind(),
+                    amountCents = amount,
+                    occurredAtMillis = now,
+                    timePrecision = LedgerTimePrecision.MINUTE,
+                    categoryId = tpl.categoryId.takeUnless { PendingCategories.isPendingCategoryId(it) },
+                    merchant = command.merchant.trim().ifBlank { tpl.merchant.ifBlank { tpl.name } },
+                    note = command.note.trim().ifBlank { tpl.note },
+                    ledgerIds = listOfNotNull(tpl.ledgerId),
+                    paymentAccountId = tpl.paymentAccountId,
+                    platformId = tpl.platformId,
+                    personId = tpl.personId
+                )
+                TemplateApplyPreparation.Ready(
+                    draftId = "tpl_${tpl.id}_${command.operationId}",
+                    payload = payload,
+                    successMessage = "已按模板「${tpl.name}」记账 ${FormatUtils.formatYuan(amount)}",
+                    onAfterPersist = { port.markTemplateUsed(tpl.id) }
+                )
+            }
 
-                TemplateToolAction.DELETE -> {
-                    val name = command.name.trim()
-                    if (name.isEmpty()) return@runSafely rejected(command, "INVALID_ARGUMENT", "请提供要删除的模板名称。")
-                    val tpl = resolveUniqueByName(templates, name) { it.name }
-                        ?: return@runSafely ambiguousOrNotFound(command, "模板", name, templates.filter { it.name.contains(name, ignoreCase = true) }.map { it.name })
-                    val scopeKey = "template:${tpl.id}"
-                    val confirmationId = command.confirmationId
-                    if (confirmationId == null) {
-                        val challenge = confirmationGate.issueConfirmation(
-                            tool = command.tool,
-                            scopeKey = scopeKey,
-                            title = "删除常用模板",
-                            summary = "将永久删除模板「${tpl.name}」（${FormatUtils.formatYuan(tpl.amountCents)}），不影响已记账单。",
-                            affectedCount = 1
-                        )
-                        return@runSafely LedgerToolResult(
-                            operationId = command.operationId,
-                            tool = command.tool,
-                            status = LedgerToolStatus.REQUIRES_CONFIRMATION,
-                            confirmation = challenge,
-                            message = "删除常用模板不可逆，需要用户在原生弹窗中二次确认。"
-                        )
-                    }
-                    if (!confirmationGate.consumeConfirmation(confirmationId, command.tool, scopeKey)) {
-                        return@runSafely rejected(command, "INVALID_CONFIRMATION", "确认凭证无效、已过期或与当前删除模板不匹配。")
-                    }
-                    port.deleteTemplate(tpl.id)
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("template", tpl.id.toString(), tpl.name, null, "删除模板「${tpl.name}」")),
-                        message = "已删除常用模板「${tpl.name}」"
-                    )
-                }
+            TemplateToolAction.DELETE -> runIdempotentWrite(session, command) {
+                handleDeleteTemplate(port, command)
             }
         }
     }
 
+    private suspend fun handleCreateTemplate(
+        port: ProjectCapabilityPort,
+        command: ManageTemplateCommand
+    ): LedgerToolResult {
+        val name = command.name.trim()
+        val amount = command.amountCents
+        if (name.isEmpty()) return rejected(command, "INVALID_ARGUMENT", "模板名称不能为空。")
+        if (amount == null || amount <= 0L) {
+            return rejected(command, "INVALID_ARGUMENT", "模板金额必须大于 0。")
+        }
+        val rootType = command.rootKind.toEntityRootType()
+        val categories = port.getAllCategories().filterNot {
+            it.isArchived || PendingCategories.isPendingCategoryId(it.id)
+        }
+        val scopedCategories = categories.filter { it.rootType == rootType }
+        val categoryId = if (command.categoryName.isNotBlank()) {
+            val cn = command.categoryName.trim()
+            val matched = resolveUniqueByName(scopedCategories, cn) { it.name }
+                ?: return ambiguousOrNotFound(
+                    command,
+                    "分类",
+                    cn,
+                    scopedCategories.filter { it.name.contains(cn, ignoreCase = true) }.map { it.name }
+                )
+            matched.id
+        } else {
+            PendingCategories.idFor(rootType)
+        }
+        val activeAccounts = port.getAllAccounts().filterNot { it.isArchived }
+        val accountId = if (command.accountName.isNotBlank()) {
+            val an = command.accountName.trim()
+            val matched = resolveUniqueByName(activeAccounts, an) { it.name }
+                ?: return ambiguousOrNotFound(
+                    command,
+                    "支付账户",
+                    an,
+                    activeAccounts.filter { it.name.contains(an, ignoreCase = true) }.map { it.name }
+                )
+            matched.id
+        } else {
+            null
+        }
+        val ledgerId = port.getAllLedgers().filterNot { it.isArchived }.firstOrNull { it.isDefault }?.id
+        val savedId = port.saveTemplate(
+            TemplateEntity(
+                name = name,
+                rootType = rootType,
+                amountCents = amount,
+                categoryId = categoryId,
+                merchant = command.merchant.trim().ifBlank { name },
+                paymentAccountId = accountId,
+                note = command.note.trim(),
+                ledgerId = ledgerId,
+                createdAtMillis = clock()
+            )
+        )
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("template", savedId.toString(), null, null, "新建模板「$name」")),
+            message = "已创建常用模板「$name」（${FormatUtils.formatYuan(amount)}）"
+        )
+    }
+
+    private suspend fun handleDeleteTemplate(
+        port: ProjectCapabilityPort,
+        command: ManageTemplateCommand
+    ): LedgerToolResult {
+        val templates = port.getTemplates()
+        val name = command.name.trim()
+        if (name.isEmpty()) return rejected(command, "INVALID_ARGUMENT", "请提供要删除的模板名称。")
+        val tpl = resolveUniqueByName(templates, name) { it.name }
+            ?: return ambiguousOrNotFound(command, "模板", name, templates.filter { it.name.contains(name, ignoreCase = true) }.map { it.name })
+        val scopeKey = "template:${tpl.id}"
+        val confirmationId = command.confirmationId
+        if (confirmationId == null) {
+            val challenge = confirmationGate.issueConfirmation(
+                tool = command.tool,
+                scopeKey = scopeKey,
+                title = "删除常用模板",
+                summary = "将永久删除模板「${tpl.name}」（${FormatUtils.formatYuan(tpl.amountCents)}），不影响已记账单。",
+                affectedCount = 1
+            )
+            return LedgerToolResult(
+                operationId = command.operationId,
+                tool = command.tool,
+                status = LedgerToolStatus.REQUIRES_CONFIRMATION,
+                confirmation = challenge,
+                message = "删除常用模板不可逆，需要用户在原生弹窗中二次确认。"
+            )
+        }
+        if (!confirmationGate.consumeConfirmation(confirmationId, command.tool, scopeKey)) {
+            return rejected(command, "INVALID_CONFIRMATION", "确认凭证无效、已过期或与当前删除模板不匹配。")
+        }
+        port.deleteTemplate(tpl.id)
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("template", tpl.id.toString(), tpl.name, null, "删除模板「${tpl.name}」")),
+            message = "已删除常用模板「${tpl.name}」"
+        )
+    }
+
     // === 5. AA 活动账单元管理 ===
 
-    suspend fun executeEvent(command: ManageEventCommand): LedgerToolResult {
+    suspend fun executeEvent(
+        session: LedgerHarnessSession,
+        command: ManageEventCommand
+    ): LedgerToolResult {
         val port = gateway.capabilityPort ?: return unavailable(command)
-        return runSafely(command) {
+        val body: suspend () -> LedgerToolResult = {
             val now = clock()
             val activeEvents = port.getAllEventsWithDetails().filter { it.event.deletedAtMillis == null }
             when (command.action) {
                 EventToolAction.LIST -> {
                     if (activeEvents.isEmpty()) {
-                        return@runSafely succeeded(command, message = "暂无 AA 活动记录", dataSummary = "当前没有进行中或历史活动")
-                    }
-                    val lines = activeEvents.take(15).map { ev ->
-                        val date = FormatUtils.formatShortDate(ev.event.occurredAtMillis)
-                        val selfExpense = EventAccounting.selfExpenseCents(ev)
-                        val open = EventAccounting.computeBalances(ev).filter { it.openCents > 0L }
-                        val openStr = if (open.isEmpty()) {
-                            "已全部结清"
-                        } else {
-                            open.joinToString("、") { b ->
-                                "${b.direction.label}${b.participantName} ${FormatUtils.formatYuan(b.openCents)}"
-                            }
-                        }
-                        "• $date ${ev.event.title}（${ev.participants.size} 人，我的支出 ${FormatUtils.formatYuan(selfExpense)}；$openStr）"
-                    }
-                    succeeded(
-                        command = command,
-                        message = "共查询到 ${activeEvents.size} 个 AA 活动",
-                        dataSummary = lines.joinToString("\n")
-                    )
-                }
-
-                EventToolAction.CREATE -> {
-                    val title = command.title.trim()
-                    val amount = command.amountCents
-                    if (title.isEmpty()) return@runSafely rejected(command, "INVALID_ARGUMENT", "活动标题不能为空。")
-                    if (amount == null || amount <= 0L) {
-                        return@runSafely rejected(command, "INVALID_ARGUMENT", "活动总金额必须大于 0。")
-                    }
-                    val rawNames = command.participants.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
-                    if ("我" !in rawNames) rawNames.add(0, "我")
-                    val payerName = command.payerName.trim().ifBlank { "我" }
-                    if (payerName !in rawNames) rawNames.add(payerName)
-                    if (rawNames.size !in EventSplitCalculator.MIN_PARTICIPANTS..EventSplitCalculator.MAX_PARTICIPANTS) {
-                        return@runSafely rejected(command, "INVALID_ARGUMENT", "参与人数需在 1-20 人之间。")
-                    }
-                    val participantDrafts = rawNames.map { n ->
-                        EventParticipantDraft(name = n, isSelf = (n == "我"))
-                    }
-                    val payerIndex = participantDrafts.indexOfFirst { it.name == payerName }.coerceAtLeast(0)
-                    val shares = EventSplitCalculator.splitEqual(amount, participantDrafts.size)
-
-                    val activeCategories = port.getAllCategories().filterNot {
-                        it.isArchived || PendingCategories.isPendingCategoryId(it.id)
-                    }
-                    val expenseCats = activeCategories.filter { it.rootType == RootType.EXPENSE }
-                    val categoryId = command.categoryName.trim().takeIf { it.isNotEmpty() }?.let { cn ->
-                        resolveUniqueByName(expenseCats, cn) { it.name }?.id
-                    } ?: expenseCats.firstOrNull { it.parentId != null }?.id
-                        ?: expenseCats.firstOrNull()?.id
-                        ?: return@runSafely rejected(command, "NO_EXPENSE_CATEGORY", "当前缺少可用支出分类，无法创建 AA 活动。")
-
-                    val defaultLedgerIds = listOfNotNull(
-                        port.getAllLedgers().filterNot { it.isArchived }.firstOrNull { it.isDefault }?.id
-                            ?: port.getAllLedgers().filterNot { it.isArchived }.firstOrNull()?.id
-                    )
-                    val selfAccountId = port.getAllAccounts().filterNot { it.isArchived }.firstOrNull()?.id
-                    val occurredAt = parseOptionalIsoDate(command.occurredDateIso, now)
-
-                    val draft = EventDraft(
-                        sourceDraftId = "harness_event_${command.operationId}",
-                        title = title,
-                        occurredAtMillis = occurredAt,
-                        ledgerIds = defaultLedgerIds,
-                        participants = participantDrafts,
-                        items = listOf(
-                            EventItemDraft(
-                                categoryId = categoryId,
-                                title = title,
-                                totalCents = amount,
-                                payerIndex = payerIndex,
-                                shares = shares
-                            )
-                        ),
-                        selfPaymentAccountId = selfAccountId
-                    )
-                    val eventId = port.saveEvent(draft, now)
-                    val splitDesc = participantDrafts.indices.joinToString("、") { i ->
-                        "${participantDrafts[i].name} ${FormatUtils.formatYuan(shares[i])}"
-                    }
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("event", eventId.toString(), null, null, "新建 AA 活动「$title」")),
-                        message = "已创建 AA 活动「$title」（总额 ${FormatUtils.formatYuan(amount)}，由 $payerName 垫付）",
-                        dataSummary = "分摊明细：$splitDesc"
-                    )
-                }
-
-                EventToolAction.SETTLE -> {
-                    val event = if (command.title.isNotBlank()) {
-                        resolveUniqueByName(activeEvents, command.title.trim()) { it.event.title }
+                        succeeded(command, message = "暂无 AA 活动记录", dataSummary = "当前没有进行中或历史活动")
                     } else {
-                        val withOpen = activeEvents.filter { ev ->
-                            EventAccounting.computeBalances(ev).any { it.openCents > 0L }
-                        }
-                        withOpen.singleOrNull()
-                    } ?: return@runSafely rejected(
-                        command,
-                        "NOT_FOUND_OR_AMBIGUOUS",
-                        "未能唯一确定要结算的 AA 活动，请提供具体活动名称。"
-                    )
-                    val openBalances = EventAccounting.computeBalances(event).filter { it.openCents > 0L }
-                    if (openBalances.isEmpty()) {
-                        return@runSafely rejected(command, "ALREADY_SETTLED", "活动「${event.event.title}」的往来已全部结清。")
-                    }
-                    val balance = if (command.counterpartName.isNotBlank()) {
-                        resolveUniqueByName(openBalances, command.counterpartName.trim()) { it.participantName }
-                    } else {
-                        openBalances.singleOrNull()
-                    } ?: return@runSafely rejected(
-                        command,
-                        "COUNTERPART_AMBIGUOUS",
-                        "未能唯一确定结算对象，当前未结清：${openBalances.joinToString("、") { "${it.participantName}(${FormatUtils.formatYuan(it.openCents)})" }}"
-                    )
-                    val settleCents = command.settleAmountCents?.takeIf { it > 0L } ?: balance.openCents
-                    val accountId = port.getAllAccounts().filterNot { it.isArchived }.firstOrNull()?.id
-                        ?: return@runSafely rejected(command, "NO_ACCOUNT", "缺少可用收/付款账户，请先新增支付账户。")
-                    val txId = port.settleEventBalance(
-                        eventId = event.event.id,
-                        participantId = balance.participantId,
-                        amountCents = settleCents,
-                        accountId = accountId,
-                        occurredAtMillis = parseOptionalIsoDate(command.occurredDateIso, now),
-                        note = "",
-                        nowMillis = now
-                    )
-                    val dirWord = if (balance.direction == EventBalanceDirection.PAYABLE) "付款结算给" else "收到回款自"
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("event_settlement", txId.toString(), null, null, "活动「${event.event.title}」结算")),
-                        message = "已登记活动「${event.event.title}」$dirWord${balance.participantName} ${FormatUtils.formatYuan(settleCents)}"
-                    )
-                }
-
-                EventToolAction.DELETE -> {
-                    val title = command.title.trim()
-                    if (title.isEmpty()) return@runSafely rejected(command, "INVALID_ARGUMENT", "请提供要删除的活动名称。")
-                    val event = resolveUniqueByName(activeEvents, title) { it.event.title }
-                        ?: return@runSafely ambiguousOrNotFound(command, "AA 活动", title, activeEvents.filter { it.event.title.contains(title, ignoreCase = true) }.map { it.event.title })
-                    val openBalances = EventAccounting.computeBalances(event).filter { it.openCents > 0L }
-                    val needsConfirmation = openBalances.isNotEmpty() || command.waiveUnsettled
-                    if (needsConfirmation) {
-                        val scopeKey = "event_delete:${event.event.id}"
-                        val confirmationId = command.confirmationId
-                        if (confirmationId == null) {
-                            val openDesc = if (openBalances.isNotEmpty()) {
-                                "仍有 ${openBalances.size} 笔未结清往来（${openBalances.joinToString("、") { "${it.direction.label}${it.participantName} ${FormatUtils.formatYuan(it.openCents)}" }}）"
+                        val lines = activeEvents.take(15).map { ev ->
+                            val date = FormatUtils.formatShortDate(ev.event.occurredAtMillis)
+                            val selfExpense = EventAccounting.selfExpenseCents(ev)
+                            val open = EventAccounting.computeBalances(ev).filter { it.openCents > 0L }
+                            val openStr = if (open.isEmpty()) {
+                                "已全部结清"
                             } else {
-                                "已标记放弃未结清往来"
+                                open.joinToString("、") { b ->
+                                    "${b.direction.label}${b.participantName} ${FormatUtils.formatYuan(b.openCents)}"
+                                }
                             }
-                            val challenge = confirmationGate.issueConfirmation(
-                                tool = command.tool,
-                                scopeKey = scopeKey,
-                                title = "删除未结清 AA 活动",
-                                summary = "活动「${event.event.title}」$openDesc，确认删除将放弃未结清往来并将活动及关联子账单移入回收站。",
-                                affectedCount = openBalances.size.coerceAtLeast(1)
-                            )
-                            return@runSafely LedgerToolResult(
-                                operationId = command.operationId,
-                                tool = command.tool,
-                                status = LedgerToolStatus.REQUIRES_CONFIRMATION,
-                                confirmation = challenge,
-                                message = "该 AA 活动存在未结清往来，删除需要用户在原生弹窗中二次确认。"
-                            )
+                            "• $date ${ev.event.title}（${ev.participants.size} 人，我的支出 ${FormatUtils.formatYuan(selfExpense)}；$openStr）"
                         }
-                        if (!confirmationGate.consumeConfirmation(confirmationId, command.tool, scopeKey)) {
-                            return@runSafely rejected(command, "INVALID_CONFIRMATION", "确认凭证无效、已过期或与当前删除活动不匹配。")
-                        }
-                        port.deleteEvent(event.event.id, waiveUnsettled = true)
-                    } else {
-                        port.deleteEvent(event.event.id, waiveUnsettled = false)
+                        succeeded(
+                            command = command,
+                            message = "共查询到 ${activeEvents.size} 个 AA 活动",
+                            dataSummary = lines.joinToString("\n")
+                        )
                     }
-                    succeeded(
-                        command = command,
-                        changes = listOf(LedgerChange("event", event.event.id.toString(), event.event.title, "trashed", "移入回收站")),
-                        message = "已将 AA 活动「${event.event.title}」移入 30 天回收站"
-                    )
                 }
+
+                EventToolAction.CREATE -> handleCreateEvent(port, command, now)
+                EventToolAction.SETTLE -> handleSettleEvent(port, command, activeEvents, now)
+                EventToolAction.DELETE -> handleDeleteEvent(port, command, activeEvents)
             }
         }
+        return if (command.action == EventToolAction.LIST) {
+            runSafely(command, body)
+        } else {
+            runIdempotentWrite(session, command, body)
+        }
+    }
+
+    private suspend fun handleCreateEvent(
+        port: ProjectCapabilityPort,
+        command: ManageEventCommand,
+        now: Long
+    ): LedgerToolResult {
+        val title = command.title.trim()
+        val amount = command.amountCents
+        if (title.isEmpty()) return rejected(command, "INVALID_ARGUMENT", "活动标题不能为空。")
+        if (amount == null || amount <= 0L) {
+            return rejected(command, "INVALID_ARGUMENT", "活动总金额必须大于 0。")
+        }
+        val rawNames = command.participants.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
+        if ("我" !in rawNames) rawNames.add(0, "我")
+        val payerName = command.payerName.trim().ifBlank { "我" }
+        if (payerName !in rawNames) rawNames.add(payerName)
+        if (rawNames.size !in EventSplitCalculator.MIN_PARTICIPANTS..EventSplitCalculator.MAX_PARTICIPANTS) {
+            return rejected(command, "INVALID_ARGUMENT", "参与人数需在 1-20 人之间。")
+        }
+        val participantDrafts = rawNames.map { n ->
+            EventParticipantDraft(name = n, isSelf = (n == "我"))
+        }
+        val payerIndex = participantDrafts.indexOfFirst { it.name == payerName }.coerceAtLeast(0)
+        val shares = EventSplitCalculator.splitEqual(amount, participantDrafts.size)
+
+        val activeCategories = port.getAllCategories().filterNot {
+            it.isArchived || PendingCategories.isPendingCategoryId(it.id)
+        }
+        val expenseCats = activeCategories.filter { it.rootType == RootType.EXPENSE }
+        val categoryId = if (command.categoryName.isNotBlank()) {
+            val cn = command.categoryName.trim()
+            val matched = resolveUniqueByName(expenseCats, cn) { it.name }
+                ?: return ambiguousOrNotFound(
+                    command,
+                    "分类",
+                    cn,
+                    expenseCats.filter { it.name.contains(cn, ignoreCase = true) }.map { it.name }
+                )
+            matched.id
+        } else {
+            expenseCats.firstOrNull { it.parentId != null }?.id
+                ?: expenseCats.firstOrNull()?.id
+                ?: return rejected(command, "NO_EXPENSE_CATEGORY", "当前缺少可用支出分类，无法创建 AA 活动。")
+        }
+
+        val defaultLedgerIds = listOfNotNull(
+            port.getAllLedgers().filterNot { it.isArchived }.firstOrNull { it.isDefault }?.id
+                ?: port.getAllLedgers().filterNot { it.isArchived }.firstOrNull()?.id
+        )
+        val selfAccountId = port.getAllAccounts().filterNot { it.isArchived }.firstOrNull()?.id
+        val occurredAt = parseOptionalIsoDate(command.occurredDateIso, now)
+
+        val draft = EventDraft(
+            sourceDraftId = "harness_event_${command.operationId}",
+            title = title,
+            occurredAtMillis = occurredAt,
+            ledgerIds = defaultLedgerIds,
+            participants = participantDrafts,
+            items = listOf(
+                EventItemDraft(
+                    categoryId = categoryId,
+                    title = title,
+                    totalCents = amount,
+                    payerIndex = payerIndex,
+                    shares = shares
+                )
+            ),
+            selfPaymentAccountId = selfAccountId
+        )
+        val eventId = port.saveEvent(draft, now)
+        val splitDesc = participantDrafts.indices.joinToString("、") { i ->
+            "${participantDrafts[i].name} ${FormatUtils.formatYuan(shares[i])}"
+        }
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("event", eventId.toString(), null, null, "新建 AA 活动「$title」")),
+            message = "已创建 AA 活动「$title」（总额 ${FormatUtils.formatYuan(amount)}，由 $payerName 垫付）",
+            dataSummary = "分摊明细：$splitDesc"
+        )
+    }
+
+    private suspend fun handleSettleEvent(
+        port: ProjectCapabilityPort,
+        command: ManageEventCommand,
+        activeEvents: List<EventWithDetails>,
+        now: Long
+    ): LedgerToolResult {
+        val event = if (command.title.isNotBlank()) {
+            resolveUniqueByName(activeEvents, command.title.trim()) { it.event.title }
+        } else {
+            val withOpen = activeEvents.filter { ev ->
+                EventAccounting.computeBalances(ev).any { it.openCents > 0L }
+            }
+            withOpen.singleOrNull()
+        } ?: return rejected(
+            command,
+            "NOT_FOUND_OR_AMBIGUOUS",
+            "未能唯一确定要结算的 AA 活动，请提供具体活动名称。"
+        )
+        val openBalances = EventAccounting.computeBalances(event).filter { it.openCents > 0L }
+        if (openBalances.isEmpty()) {
+            return rejected(command, "ALREADY_SETTLED", "活动「${event.event.title}」的往来已全部结清。")
+        }
+        val balance = if (command.counterpartName.isNotBlank()) {
+            resolveUniqueByName(openBalances, command.counterpartName.trim()) { it.participantName }
+        } else {
+            openBalances.singleOrNull()
+        } ?: return rejected(
+            command,
+            "COUNTERPART_AMBIGUOUS",
+            "未能唯一确定结算对象，当前未结清：${openBalances.joinToString("、") { "${it.participantName}(${FormatUtils.formatYuan(it.openCents)})" }}"
+        )
+        val settleCents = command.settleAmountCents?.takeIf { it > 0L } ?: balance.openCents
+        val accountId = port.getAllAccounts().filterNot { it.isArchived }.firstOrNull()?.id
+            ?: return rejected(command, "NO_ACCOUNT", "缺少可用收/付款账户，请先新增支付账户。")
+        val txId = port.settleEventBalance(
+            eventId = event.event.id,
+            participantId = balance.participantId,
+            amountCents = settleCents,
+            accountId = accountId,
+            occurredAtMillis = parseOptionalIsoDate(command.occurredDateIso, now),
+            note = "",
+            nowMillis = now
+        )
+        val dirWord = if (balance.direction == EventBalanceDirection.PAYABLE) "付款结算给" else "收到回款自"
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("event_settlement", txId.toString(), null, null, "活动「${event.event.title}」结算")),
+            message = "已登记活动「${event.event.title}」$dirWord${balance.participantName} ${FormatUtils.formatYuan(settleCents)}"
+        )
+    }
+
+    private suspend fun handleDeleteEvent(
+        port: ProjectCapabilityPort,
+        command: ManageEventCommand,
+        activeEvents: List<EventWithDetails>
+    ): LedgerToolResult {
+        val title = command.title.trim()
+        if (title.isEmpty()) return rejected(command, "INVALID_ARGUMENT", "请提供要删除的活动名称。")
+        val event = resolveUniqueByName(activeEvents, title) { it.event.title }
+            ?: return ambiguousOrNotFound(command, "AA 活动", title, activeEvents.filter { it.event.title.contains(title, ignoreCase = true) }.map { it.event.title })
+        val openBalances = EventAccounting.computeBalances(event).filter { it.openCents > 0L }
+        val needsConfirmation = openBalances.isNotEmpty() || command.waiveUnsettled
+        if (needsConfirmation) {
+            val scopeKey = "event_delete:${event.event.id}"
+            val confirmationId = command.confirmationId
+            if (confirmationId == null) {
+                val openDesc = if (openBalances.isNotEmpty()) {
+                    "仍有 ${openBalances.size} 笔未结清往来（${openBalances.joinToString("、") { "${it.direction.label}${it.participantName} ${FormatUtils.formatYuan(it.openCents)}" }}）"
+                } else {
+                    "已标记放弃未结清往来"
+                }
+                val challenge = confirmationGate.issueConfirmation(
+                    tool = command.tool,
+                    scopeKey = scopeKey,
+                    title = "删除未结清 AA 活动",
+                    summary = "活动「${event.event.title}」$openDesc，确认删除将放弃未结清往来并将活动及关联子账单移入回收站。",
+                    affectedCount = openBalances.size.coerceAtLeast(1)
+                )
+                return LedgerToolResult(
+                    operationId = command.operationId,
+                    tool = command.tool,
+                    status = LedgerToolStatus.REQUIRES_CONFIRMATION,
+                    confirmation = challenge,
+                    message = "该 AA 活动存在未结清往来，删除需要用户在原生弹窗中二次确认。"
+                )
+            }
+            if (!confirmationGate.consumeConfirmation(confirmationId, command.tool, scopeKey)) {
+                return rejected(command, "INVALID_CONFIRMATION", "确认凭证无效、已过期或与当前删除活动不匹配。")
+            }
+            port.deleteEvent(event.event.id, waiveUnsettled = true)
+        } else {
+            port.deleteEvent(event.event.id, waiveUnsettled = false)
+        }
+        return succeeded(
+            command = command,
+            changes = listOf(LedgerChange("event", event.event.id.toString(), event.event.title, "trashed", "移入回收站")),
+            message = "已将 AA 活动「${event.event.title}」移入 30 天回收站"
+        )
     }
 
     // === 6. 本地记账习惯 / 个人词典管理 ===
 
-    suspend fun executeMemory(command: ManageMemoryCommand): LedgerToolResult {
+    suspend fun executeMemory(
+        session: LedgerHarnessSession,
+        command: ManageMemoryCommand
+    ): LedgerToolResult {
         val port = gateway.capabilityPort ?: return unavailable(command)
-        return runSafely(command) {
+        return runIdempotentWrite(session, command) {
             val parsed = MemoryCommandParser.parse(command.instruction)
-                ?: return@runSafely rejected(
+                ?: return@runIdempotentWrite rejected(
                     command,
                     "UNRECOGNIZED_MEMORY_COMMAND",
                     "未识别为有效的本地习惯或词典指令，例如「以后瑞幸都归到奶茶咖啡」或「忘掉瑞幸的分类习惯」。"
@@ -1406,7 +1643,7 @@ internal class ProjectCapabilityToolExecutor(
                 accounts = port.getAllAccounts()
             )
             if (parsed is MemoryCommand.RejectedHighRisk) {
-                return@runSafely rejected(command, "HIGH_RISK_MEMORY_REJECTED", memResult.replyText)
+                return@runIdempotentWrite rejected(command, "HIGH_RISK_MEMORY_REJECTED", memResult.replyText)
             }
             if (memResult.undoSnapshot != null) {
                 succeeded(
@@ -1437,9 +1674,12 @@ internal class ProjectCapabilityToolExecutor(
 
     // === 7. 创建本地加密安全检查点 ===
 
-    suspend fun executeCreateCheckpoint(command: CreateCheckpointCommand): LedgerToolResult {
+    suspend fun executeCreateCheckpoint(
+        session: LedgerHarnessSession,
+        command: CreateCheckpointCommand
+    ): LedgerToolResult {
         val port = gateway.capabilityPort ?: return unavailable(command)
-        return runSafely(command) {
+        return runExternalIoIdempotentWrite(session, command) {
             val info = port.createSafetyCheckpoint(command.label.trim())
             LedgerToolResult(
                 operationId = command.operationId,
@@ -1732,24 +1972,20 @@ internal class ProjectCapabilityToolExecutor(
             RootType.EXCLUDED -> LedgerRootKind.EXCLUDED
         }
 
-        private fun inferAccountGroup(name: String): AccountGroupType = when {
-            name.contains("信用") || name.contains("花呗") || name.contains("白条") || name.contains("月付") ->
-                AccountGroupType.CREDIT
-            name.contains("储蓄") || name.contains("借记") || name.contains("银行") || name.contains("工行") ||
-                name.contains("招行") || name.contains("建行") || name.contains("农行") || name.contains("中行") ->
-                AccountGroupType.DEBIT_CARD
-            name.contains("现金") -> AccountGroupType.CASH
-            name.contains("理财") || name.contains("基金") || name.contains("股票") || name.contains("余额宝") ->
-                AccountGroupType.INVESTMENT
-            name.contains("储值") || name.contains("校园卡") || name.contains("公交") || name.contains("饭卡") ->
-                AccountGroupType.STORED_VALUE
-            else -> AccountGroupType.E_WALLET
-        }
-
-        private fun parseAmortizationType(raw: String): AmortizationItemType =
+        private fun parseAmortizationType(raw: String): AmortizationItemType? =
             when (raw.trim().uppercase(Locale.ROOT)) {
-                "DURABLE_ASSET", "DURABLE", "ITEM", "ASSET", "大件", "耐用物" -> AmortizationItemType.DURABLE_ASSET
-                else -> AmortizationItemType.SUBSCRIPTION
+                "", "SUBSCRIPTION", "SUB", "订阅", "周期订阅" -> AmortizationItemType.SUBSCRIPTION
+                "DURABLE_ASSET", "DURABLE", "ITEM", "ASSET", "大件", "耐用物", "耐用品", "大件耐用物" -> AmortizationItemType.DURABLE_ASSET
+                else -> null
+            }
+
+        private fun parseAmortizationStatus(raw: String): AmortizationStatus? =
+            when (raw.trim().uppercase(Locale.ROOT)) {
+                "ACTIVE", "RUNNING", "ENABLED", "服役中", "订阅中", "启用", "恢复" -> AmortizationStatus.ACTIVE
+                "IDLE", "PAUSED", "SUSPENDED", "闲置中", "暂停", "已暂停", "挂起" -> AmortizationStatus.IDLE
+                "RETIRED", "STOPPED", "CANCELLED", "CANCELED", "INACTIVE", "DISABLED", "已退役", "已停用", "停用", "已结束" -> AmortizationStatus.RETIRED
+                "SOLD", "已出二手", "已售", "已卖出" -> AmortizationStatus.SOLD
+                else -> null
             }
 
         private fun formatCycleLabel(type: AmortizationItemType, cycleDays: Int): String =
@@ -1769,17 +2005,19 @@ internal class ProjectCapabilityToolExecutor(
                 }
             }
 
-        private fun parseRecurringCycle(frequency: String, intervalDays: Int?): Pair<RecurringCycle, Int> {
-            if (intervalDays != null && intervalDays > 0) {
+        private fun parseRecurringCycle(frequency: String, intervalDays: Int?): Pair<RecurringCycle, Int>? {
+            if (intervalDays != null) {
+                if (intervalDays <= 0) return null
                 return RecurringCycle.CUSTOM_DAYS to intervalDays.coerceIn(1, 3660)
             }
             return when (frequency.trim().uppercase(Locale.ROOT)) {
+                "", "MONTHLY", "每月", "按月" -> RecurringCycle.MONTHLY to 1
                 "DAILY", "每天", "按天" -> RecurringCycle.DAILY to 1
                 "WEEKLY", "每周", "按周" -> RecurringCycle.WEEKLY to 1
                 "QUARTERLY", "每季", "按季" -> RecurringCycle.QUARTERLY to 1
                 "YEARLY", "每年", "按年" -> RecurringCycle.YEARLY to 1
                 "CUSTOM_DAYS" -> RecurringCycle.CUSTOM_DAYS to 30
-                else -> RecurringCycle.MONTHLY to 1
+                else -> null
             }
         }
 

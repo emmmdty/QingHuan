@@ -11,6 +11,7 @@ import com.tuanji.bookkeeping.data.local.PendingCategories
 import com.tuanji.bookkeeping.data.local.SeedData
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase
 import com.tuanji.bookkeeping.domain.AccessibilityAiClassification
+import com.tuanji.bookkeeping.domain.AiAssetDraft
 import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.domain.AiSnapshotDraft
@@ -144,84 +145,80 @@ class BookkeepingRepository(
         )
     }
 
+    /**
+     * 事务内能力端口：所有会被 Harness 写事务调用的读写操作均直接执行当前 Room 事务线程上的 DAO，
+     * 严禁在 `db.withTransaction` 内切 `withContext(Dispatchers.IO)` 以免脱离事务线程或触发 SQLCipher 死锁。
+     */
     private fun createProjectCapabilityPort(): ProjectCapabilityPort = object : ProjectCapabilityPort {
-        override suspend fun getAllCategories(): List<CategoryEntity> = getAllCategoriesForAi()
-        override suspend fun saveCategory(entity: CategoryEntity): Long = this@BookkeepingRepository.saveCategory(entity)
-        override suspend fun archiveCategory(id: Long) = this@BookkeepingRepository.archiveCategory(id)
+        override suspend fun getAllCategories(): List<CategoryEntity> = db.categoryDao().getAllCategories()
+        override suspend fun saveCategory(entity: CategoryEntity): Long = saveCategoryInTransaction(entity)
+        override suspend fun archiveCategory(id: Long) = db.categoryDao().archiveWithChildren(id)
 
-        override suspend fun getAllLedgers(): List<LedgerEntity> = getAllLedgersForAi()
-        override suspend fun saveLedger(entity: LedgerEntity): Long = this@BookkeepingRepository.saveLedger(entity)
-        override suspend fun archiveLedger(id: Long) = this@BookkeepingRepository.archiveLedger(id)
+        override suspend fun getAllLedgers(): List<LedgerEntity> = db.ledgerDao().getAllLedgers()
+        override suspend fun saveLedger(entity: LedgerEntity): Long = saveLedgerInTransaction(entity)
+        override suspend fun archiveLedger(id: Long) = archiveLedgerInTransaction(id)
 
-        override suspend fun getAllAccounts(): List<PaymentAccountEntity> = getAllAccountsForAi()
+        override suspend fun getAllAccounts(): List<PaymentAccountEntity> = db.paymentAccountDao().getAllAccounts()
         override suspend fun savePaymentAccount(entity: PaymentAccountEntity): Long =
-            this@BookkeepingRepository.savePaymentAccount(entity)
-        override suspend fun archivePaymentAccount(id: Long) = this@BookkeepingRepository.archivePaymentAccount(id)
+            savePaymentAccountInTransaction(entity)
+        override suspend fun archivePaymentAccount(id: Long) = db.paymentAccountDao().archive(id)
         override suspend fun mergeRows(sourceIds: List<Long>) = db.transactionDao().accountMergeRows(sourceIds)
         override suspend fun mergePaymentAccounts(sourceIds: List<Long>, targetId: Long, expected: List<TransactionEntity>) =
-            this@BookkeepingRepository.mergePaymentAccounts(sourceIds, targetId, expected)
+            mergePaymentAccountsInTransaction(sourceIds, targetId, expected)
 
-        override suspend fun getAllPlatforms(): List<PlatformEntity> = getAllPlatformsForAi()
-        override suspend fun savePlatform(entity: PlatformEntity): Long =
-            this@BookkeepingRepository.savePlatform(entity)
-        override suspend fun archivePlatform(id: Long) = this@BookkeepingRepository.archivePlatform(id)
+        override suspend fun getAllPlatforms(): List<PlatformEntity> = db.platformDao().getAllPlatforms()
+        override suspend fun savePlatform(entity: PlatformEntity): Long = savePlatformInTransaction(entity)
+        override suspend fun archivePlatform(id: Long) = db.platformDao().archive(id)
 
-        override suspend fun getAllPeople(): List<PersonEntity> = getAllPeopleForAi()
-        override suspend fun savePerson(entity: PersonEntity): Long = this@BookkeepingRepository.savePerson(entity)
-        override suspend fun archivePerson(id: Long) = this@BookkeepingRepository.archivePerson(id)
+        override suspend fun getAllPeople(): List<PersonEntity> = db.personDao().getAllPeople()
+        override suspend fun savePerson(entity: PersonEntity): Long = savePersonInTransaction(entity)
+        override suspend fun archivePerson(id: Long) = db.personDao().archiveWithChildren(id)
 
         override suspend fun getSnapshotPeriods(): List<SnapshotPeriodWithEntries> =
-            getSnapshotPeriodsWithEntriesForAi()
+            db.assetSnapshotDao().getPeriodsWithEntries()
         override suspend fun saveSnapshotPeriod(
             periodId: Long?,
             title: String,
             recordedAtMillis: Long,
             note: String,
             entries: List<DraftSnapshotEntry>
-        ): Long = this@BookkeepingRepository.saveSnapshotPeriod(periodId, title, recordedAtMillis, note, entries)
+        ): Long = saveSnapshotPeriodInTransaction(periodId, title, recordedAtMillis, note, entries)
 
-        override suspend fun getAmortizationItems(): List<AmortizationItemEntity> = getAmortizationItemsForAi()
+        override suspend fun getAmortizationItems(): List<AmortizationItemEntity> = db.amortizationDao().getAll()
         override suspend fun saveAmortizationItem(item: AmortizationItemEntity): Long =
-            this@BookkeepingRepository.saveAmortizationItem(item)
+            saveAmortizationItemInTransaction(item)
         override suspend fun deleteAmortizationItem(item: AmortizationItemEntity) =
-            this@BookkeepingRepository.deleteAmortizationItem(item)
+            db.amortizationDao().delete(item)
         override suspend fun incrementAmortizationUsage(id: Long) =
-            this@BookkeepingRepository.incrementAmortizationUsage(id)
+            db.amortizationDao().incrementUsage(id)
 
-        override suspend fun getRecurringBills(): List<RecurringBillEntity> = withContext(Dispatchers.IO) {
-            db.recurringDao().getAllBills()
-        }
-        override suspend fun getRecurringOccurrences(): List<RecurringOccurrenceEntity> = withContext(Dispatchers.IO) {
+        override suspend fun getRecurringBills(): List<RecurringBillEntity> = db.recurringDao().getAllBills()
+        override suspend fun getRecurringOccurrences(): List<RecurringOccurrenceEntity> =
             db.recurringDao().getAllOccurrences()
-        }
         override suspend fun saveRecurringBill(rule: RecurringBillEntity, nowMillis: Long): Long =
-            this@BookkeepingRepository.saveRecurringBill(rule, nowMillis)
+            saveRecurringBillInTransaction(rule, nowMillis)
         override suspend fun generateDueRecurringOccurrences(nowMillis: Long, zoneId: ZoneId): Int =
-            this@BookkeepingRepository.generateDueRecurringOccurrences(nowMillis, zoneId)
+            generateDueRecurringOccurrencesInTransaction(nowMillis, zoneId)
         override suspend fun confirmRecurringOccurrence(
             occurrenceId: Long,
             nowMillis: Long,
             actualAmountCents: Long?
-        ): Long = this@BookkeepingRepository.confirmRecurringOccurrence(occurrenceId, nowMillis, actualAmountCents)
+        ): Long = confirmRecurringOccurrenceInTransaction(occurrenceId, nowMillis, actualAmountCents)
         override suspend fun skipRecurringOccurrence(occurrenceId: Long, nowMillis: Long) =
-            this@BookkeepingRepository.skipRecurringOccurrence(occurrenceId, nowMillis)
-        override suspend fun cancelRecurringBill(ruleId: Long, nowMillis: Long) {
-            this@BookkeepingRepository.cancelRecurringBill(ruleId, nowMillis)
-        }
+            skipRecurringOccurrenceInTransaction(occurrenceId, nowMillis)
+        override suspend fun cancelRecurringBill(ruleId: Long, nowMillis: Long) =
+            cancelRecurringBillInTransaction(ruleId, nowMillis)
 
-        override suspend fun getTemplates(): List<TemplateEntity> = withContext(Dispatchers.IO) {
-            db.templateDao().getAll()
-        }
-        override suspend fun saveTemplate(template: TemplateEntity): Long =
-            this@BookkeepingRepository.saveTemplate(template)
-        override suspend fun deleteTemplate(id: Long) = this@BookkeepingRepository.deleteTemplate(id)
-        override suspend fun markTemplateUsed(id: Long) = this@BookkeepingRepository.markTemplateUsed(id)
+        override suspend fun getTemplates(): List<TemplateEntity> = db.templateDao().getAll()
+        override suspend fun saveTemplate(template: TemplateEntity): Long = saveTemplateInTransaction(template)
+        override suspend fun deleteTemplate(id: Long) = db.templateDao().deleteById(id)
+        override suspend fun markTemplateUsed(id: Long) =
+            db.templateDao().markUsed(id, System.currentTimeMillis())
 
-        override suspend fun getAllEventsWithDetails(): List<EventWithDetails> = withContext(Dispatchers.IO) {
+        override suspend fun getAllEventsWithDetails(): List<EventWithDetails> =
             db.eventDao().getAllWithDetailsIncludingDeleted()
-        }
         override suspend fun saveEvent(draft: EventDraft, nowMillis: Long): Long =
-            this@BookkeepingRepository.saveEvent(draft, nowMillis).eventId
+            eventRepository.saveEventInTransaction(draft, nowMillis).eventId
         override suspend fun settleEventBalance(
             eventId: Long,
             participantId: Long,
@@ -230,7 +227,7 @@ class BookkeepingRepository(
             occurredAtMillis: Long,
             note: String,
             nowMillis: Long
-        ): Long = this@BookkeepingRepository.settleEventBalance(
+        ): Long = eventRepository.settleEventBalanceInTransaction(
             eventId = eventId,
             participantId = participantId,
             amountCents = amountCents,
@@ -241,9 +238,23 @@ class BookkeepingRepository(
             nowMillis = nowMillis
         )
         override suspend fun deleteEvent(eventId: Long, waiveUnsettled: Boolean) =
-            this@BookkeepingRepository.deleteEvent(eventId, waiveUnsettled)
+            eventRepository.deleteEventInTransaction(eventId, waiveUnsettled)
 
-        override val memoryGateway: MemoryCommandGateway get() = this@BookkeepingRepository
+        override val memoryGateway: MemoryCommandGateway = object : MemoryCommandGateway {
+            override suspend fun <T> memoryTransaction(block: suspend () -> T): T = db.withTransaction(block)
+            override suspend fun getMemorySettings(): MemorySettings = personalMemory.getSettings()
+            override suspend fun getAllMemoryRules(): List<PreferenceRule> = personalMemory.getAllRules()
+            override suspend fun getAllMemoryAliases(): List<AliasEntry> = personalMemory.getAllAliases()
+            override suspend fun getAllMemoryEvidence(): List<EvidenceRecord> = personalMemory.getAllEvidence()
+            override suspend fun saveMemoryRule(rule: PreferenceRule): Long = personalMemory.saveRule(rule)
+            override suspend fun deleteMemoryRule(id: Long): Int = personalMemory.deleteRule(id)
+            override suspend fun saveMemoryAlias(entry: AliasEntry): Long = personalMemory.saveAlias(entry)
+            override suspend fun deleteMemoryAlias(id: Long): Int = personalMemory.deleteAlias(id)
+            override suspend fun deleteMemoryEvidenceRecords(records: List<EvidenceRecord>) =
+                personalMemory.deleteEvidenceRecords(records)
+            override suspend fun restoreMemoryEvidenceRecords(records: List<EvidenceRecord>) =
+                personalMemory.restoreEvidenceRecords(records)
+        }
         override suspend fun runLedgerSelfCheck(): com.tuanji.bookkeeping.domain.LedgerSelfCheckReport =
             this@BookkeepingRepository.runLedgerSelfCheck()
         override suspend fun createSafetyCheckpoint(label: String): SafetySnapshotInfo =
@@ -1003,11 +1014,14 @@ class BookkeepingRepository(
 
     // === Categories CRUD ===
     suspend fun saveCategory(entity: CategoryEntity): Long = withContext(Dispatchers.IO) {
+        saveCategoryInTransaction(entity)
+    }
+
+    private suspend fun saveCategoryInTransaction(entity: CategoryEntity): Long =
         if (entity.id == 0L) db.categoryDao().insert(entity) else {
             db.categoryDao().update(entity)
             entity.id
         }
-    }
 
     suspend fun archiveCategory(id: Long) = withContext(Dispatchers.IO) {
         db.categoryDao().archiveWithChildren(id)
@@ -1015,28 +1029,30 @@ class BookkeepingRepository(
 
     // === Ledgers CRUD ===
     suspend fun saveLedger(entity: LedgerEntity): Long = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            require(!entity.isArchived) { "请先启用该账本" }
-            require(entity.id == 0L || db.ledgerDao().getActiveLedgers().any { it.id == entity.id }) {
-                "账本已停用或不存在"
-            }
-            val savedId = if (entity.id == 0L) {
-                db.ledgerDao().insert(entity)
-            } else {
-                db.ledgerDao().update(entity)
-                entity.id
-            }
-            if (entity.isDefault) {
-                db.ledgerDao().setDefaultLedger(savedId)
-            } else {
-                // Ensure at least one active ledger remains default
-                val active = db.ledgerDao().getActiveLedgers()
-                if (active.isNotEmpty() && active.none { it.isDefault }) {
-                    db.ledgerDao().setDefaultLedger(active.first().id)
-                }
-            }
-            savedId
+        saveLedgerInTransaction(entity)
+    }
+
+    private suspend fun saveLedgerInTransaction(entity: LedgerEntity): Long = db.withTransaction {
+        require(!entity.isArchived) { "请先启用该账本" }
+        require(entity.id == 0L || db.ledgerDao().getActiveLedgers().any { it.id == entity.id }) {
+            "账本已停用或不存在"
         }
+        val savedId = if (entity.id == 0L) {
+            db.ledgerDao().insert(entity)
+        } else {
+            db.ledgerDao().update(entity)
+            entity.id
+        }
+        if (entity.isDefault) {
+            db.ledgerDao().setDefaultLedger(savedId)
+        } else {
+            // Ensure at least one active ledger remains default
+            val active = db.ledgerDao().getActiveLedgers()
+            if (active.isNotEmpty() && active.none { it.isDefault }) {
+                db.ledgerDao().setDefaultLedger(active.first().id)
+            }
+        }
+        savedId
     }
 
     suspend fun setDefaultLedger(id: Long) = withContext(Dispatchers.IO) {
@@ -1047,6 +1063,10 @@ class BookkeepingRepository(
     }
 
     suspend fun archiveLedger(id: Long) = withContext(Dispatchers.IO) {
+        archiveLedgerInTransaction(id)
+    }
+
+    private suspend fun archiveLedgerInTransaction(id: Long) {
         db.withTransaction {
             val active = db.ledgerDao().getActiveLedgers()
             require(active.any { it.id == id }) { "账本已停用或不存在" }
@@ -1070,11 +1090,14 @@ class BookkeepingRepository(
 
     // === Two-Level People CRUD ===
     suspend fun savePerson(entity: PersonEntity): Long = withContext(Dispatchers.IO) {
+        savePersonInTransaction(entity)
+    }
+
+    private suspend fun savePersonInTransaction(entity: PersonEntity): Long =
         if (entity.id == 0L) db.personDao().insert(entity) else {
             db.personDao().update(entity)
             entity.id
         }
-    }
 
     suspend fun archivePerson(id: Long) = withContext(Dispatchers.IO) {
         db.personDao().archiveWithChildren(id)
@@ -1082,11 +1105,14 @@ class BookkeepingRepository(
 
     // === Platforms CRUD ===
     suspend fun savePlatform(entity: PlatformEntity): Long = withContext(Dispatchers.IO) {
+        savePlatformInTransaction(entity)
+    }
+
+    private suspend fun savePlatformInTransaction(entity: PlatformEntity): Long =
         if (entity.id == 0L) db.platformDao().insert(entity) else {
             db.platformDao().update(entity)
             entity.id
         }
-    }
 
     suspend fun archivePlatform(id: Long) = withContext(Dispatchers.IO) {
         db.platformDao().archive(id)
@@ -1094,11 +1120,14 @@ class BookkeepingRepository(
 
     // === Payment Accounts CRUD ===
     suspend fun savePaymentAccount(entity: PaymentAccountEntity): Long = withContext(Dispatchers.IO) {
+        savePaymentAccountInTransaction(entity)
+    }
+
+    private suspend fun savePaymentAccountInTransaction(entity: PaymentAccountEntity): Long =
         if (entity.id == 0L) db.paymentAccountDao().insert(entity) else {
             db.paymentAccountDao().update(entity)
             entity.id
         }
-    }
 
     suspend fun archivePaymentAccount(id: Long) = withContext(Dispatchers.IO) {
         db.paymentAccountDao().archive(id)
@@ -1108,6 +1137,12 @@ class BookkeepingRepository(
     internal suspend fun mergePaymentAccounts(
         sourceIds: List<Long>, targetId: Long, expected: List<TransactionEntity>
     ) = withContext(Dispatchers.IO) {
+        mergePaymentAccountsInTransaction(sourceIds, targetId, expected)
+    }
+
+    private suspend fun mergePaymentAccountsInTransaction(
+        sourceIds: List<Long>, targetId: Long, expected: List<TransactionEntity>
+    ) {
         val sources = sourceIds.distinct().filter { it != targetId }
         require(sources.isNotEmpty()) { "来源账户不能为空" }
         db.withTransaction {
@@ -1330,9 +1365,13 @@ class BookkeepingRepository(
     suspend fun permanentlyDeleteEvent(eventId: Long) = eventRepository.permanentlyDeleteEvent(eventId)
 
     suspend fun saveTemplate(template: TemplateEntity): Long = withContext(Dispatchers.IO) {
+        saveTemplateInTransaction(template)
+    }
+
+    private suspend fun saveTemplateInTransaction(template: TemplateEntity): Long {
         require(template.name.isNotBlank()) { "模板名称不能为空" }
         require(template.amountCents > 0L) { "模板金额必须大于 0" }
-        if (template.id == 0L) {
+        return if (template.id == 0L) {
             db.templateDao().insert(template.copy(createdAtMillis = System.currentTimeMillis()))
         } else {
             db.templateDao().update(template)
@@ -1352,6 +1391,13 @@ class BookkeepingRepository(
         rule: RecurringBillEntity,
         nowMillis: Long = System.currentTimeMillis()
     ): Long = withContext(Dispatchers.IO) {
+        saveRecurringBillInTransaction(rule, nowMillis)
+    }
+
+    private suspend fun saveRecurringBillInTransaction(
+        rule: RecurringBillEntity,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long {
         require(rule.title.isNotBlank()) { "周期账单名称不能为空" }
         if (rule.variableAmount) {
             require(rule.amountCents == 0L) { "可变金额规则的预期金额应保持待填写（0）" }
@@ -1398,8 +1444,8 @@ class BookkeepingRepository(
                 rule.id
             }
         }
-        generateDueRecurringOccurrences(nowMillis)
-        savedId
+        generateDueRecurringOccurrencesInTransaction(nowMillis)
+        return savedId
     }
 
     /**
@@ -1410,48 +1456,53 @@ class BookkeepingRepository(
         nowMillis: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault()
     ): Int = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            val today = RecurringBillMath.localDateOf(nowMillis, zoneId)
-            var inserted = 0
-            db.recurringDao().getActiveBills().forEach { rule ->
-                val anchorDate = RecurringBillMath.localDateOf(rule.startAtMillis, zoneId)
-                val cycleKind = rule.cycle.toCycleKind()
-                val existingKeys = db.recurringDao().getOccurrenceKeysForRule(rule.id).toMutableSet()
-                val instances = RecurringBillMath.dueInstances(
-                    anchorDate = anchorDate,
-                    cycle = cycleKind,
-                    interval = rule.intervalCount.coerceAtLeast(1),
-                    upToDate = today
-                )
-                var lastKey = rule.lastGeneratedPeriodKey
-                instances.forEach { inst ->
-                    if (inst.periodKey !in existingKeys) {
-                        val id = db.recurringDao().insertOccurrence(
-                            RecurringOccurrenceEntity(
-                                ruleId = rule.id,
-                                periodKey = inst.periodKey,
-                                dueAtMillis = RecurringBillMath.dueAtMillis(inst.dueDate, rule.startAtMillis, zoneId),
-                                title = rule.merchant.ifBlank { rule.title },
-                                rootType = rule.rootType,
-                                amountCents = if (rule.variableAmount) 0L else rule.amountCents,
-                                categoryId = rule.categoryId,
-                                status = RecurringOccurrenceStatus.PENDING,
-                                createdAtMillis = nowMillis
-                            )
+        generateDueRecurringOccurrencesInTransaction(nowMillis, zoneId)
+    }
+
+    private suspend fun generateDueRecurringOccurrencesInTransaction(
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Int = db.withTransaction {
+        val today = RecurringBillMath.localDateOf(nowMillis, zoneId)
+        var inserted = 0
+        db.recurringDao().getActiveBills().forEach { rule ->
+            val anchorDate = RecurringBillMath.localDateOf(rule.startAtMillis, zoneId)
+            val cycleKind = rule.cycle.toCycleKind()
+            val existingKeys = db.recurringDao().getOccurrenceKeysForRule(rule.id).toMutableSet()
+            val instances = RecurringBillMath.dueInstances(
+                anchorDate = anchorDate,
+                cycle = cycleKind,
+                interval = rule.intervalCount.coerceAtLeast(1),
+                upToDate = today
+            )
+            var lastKey = rule.lastGeneratedPeriodKey
+            instances.forEach { inst ->
+                if (inst.periodKey !in existingKeys) {
+                    val id = db.recurringDao().insertOccurrence(
+                        RecurringOccurrenceEntity(
+                            ruleId = rule.id,
+                            periodKey = inst.periodKey,
+                            dueAtMillis = RecurringBillMath.dueAtMillis(inst.dueDate, rule.startAtMillis, zoneId),
+                            title = rule.merchant.ifBlank { rule.title },
+                            rootType = rule.rootType,
+                            amountCents = if (rule.variableAmount) 0L else rule.amountCents,
+                            categoryId = rule.categoryId,
+                            status = RecurringOccurrenceStatus.PENDING,
+                            createdAtMillis = nowMillis
                         )
-                        if (id != -1L) {
-                            existingKeys += inst.periodKey
-                            inserted++
-                        }
+                    )
+                    if (id != -1L) {
+                        existingKeys += inst.periodKey
+                        inserted++
                     }
-                    if (lastKey == null || inst.periodKey > lastKey) lastKey = inst.periodKey
                 }
-                if (lastKey != rule.lastGeneratedPeriodKey) {
-                    db.recurringDao().updateBill(rule.copy(lastGeneratedPeriodKey = lastKey))
-                }
+                if (lastKey == null || inst.periodKey > lastKey) lastKey = inst.periodKey
             }
-            inserted
+            if (lastKey != rule.lastGeneratedPeriodKey) {
+                db.recurringDao().updateBill(rule.copy(lastGeneratedPeriodKey = lastKey))
+            }
         }
+        inserted
     }
 
     /**
@@ -1463,72 +1514,78 @@ class BookkeepingRepository(
         nowMillis: Long = System.currentTimeMillis(),
         actualAmountCents: Long? = null
     ): Long = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            val occ = db.recurringDao().getOccurrence(occurrenceId)
-                ?: throw IllegalStateException("预期记录不存在")
-            if (occ.status == RecurringOccurrenceStatus.CONFIRMED) {
-                val linked = occ.transactionId?.let { db.transactionDao().getById(it) }
-                if (linked != null && linked.deletedAtMillis == null) return@withTransaction linked.id
-            }
-            require(occ.status == RecurringOccurrenceStatus.PENDING) { "只有待确认的预期可以入账" }
-            val rule = db.recurringDao().getBill(occ.ruleId)
-                ?: throw IllegalStateException("周期账单规则已不存在")
-            require(rule.enabled && rule.cancelledAtMillis == null) { "周期规则已取消，不能确认入账" }
-            val resolvedAmount = if (rule.variableAmount) {
-                val actual = actualAmountCents ?: occ.amountCents.takeIf { it > 0L }
-                    ?: throw IllegalArgumentException("请填写本期实际金额")
-                require(actual > 0L) { "本期实际金额必须大于 0" }
-                actual
-            } else {
-                require(actualAmountCents == null || actualAmountCents == occ.amountCents) {
-                    "固定金额规则请按预期金额确认"
-                }
-                occ.amountCents
-            }
-            val sourceDraftId = "recurring:${rule.id}:${occ.periodKey}"
-            val existing = db.transactionDao().getBySourceDraftId(sourceDraftId)
-            val txId = if (existing != null) {
-                if (rule.variableAmount && existing.amountCents != resolvedAmount) {
-                    // 撤销后按新实际金额重新确认：回收站里保留的旧交易需同步金额，不能沿用旧值。
-                    val updated = existing.copy(amountCents = resolvedAmount)
-                    db.transactionDao().updateTransaction(
-                        updated.copy(dedupFingerprint = BillFingerprint.compute(updated))
-                    )
-                }
-                if (existing.deletedAtMillis != null) {
-                    db.transactionDao().restoreTransaction(existing.id)
-                }
-                existing.id
-            } else {
-                val catExists = db.categoryDao().getAllCategories().any { it.id == occ.categoryId }
-                val activeLedgers = db.ledgerDao().getActiveLedgers()
-                val ledgerId = rule.ledgerId?.takeIf { id -> db.ledgerDao().getAllLedgers().any { it.id == id } }
-                    ?: activeLedgers.firstOrNull { it.isDefault }?.id
-                    ?: activeLedgers.firstOrNull()?.id
-                val draft = TransactionDraftFactory.fromRecurring(
-                    occurrence = occ.copy(amountCents = resolvedAmount),
-                    rule = rule,
-                    categoryExists = catExists,
-                    ledgerId = ledgerId,
-                    nowMillis = nowMillis
-                )
-                draftWriter.persistInTransaction(draft, learning = null).transactionId
-            }
-            val confirmedAmount = if (rule.variableAmount) {
-                resolvedAmount
-            } else {
-                occ.amountCents
-            }
-            db.recurringDao().updateOccurrence(
-                occ.copy(
-                    amountCents = confirmedAmount,
-                    status = RecurringOccurrenceStatus.CONFIRMED,
-                    transactionId = txId,
-                    resolvedAtMillis = nowMillis
-                )
-            )
-            txId
+        confirmRecurringOccurrenceInTransaction(occurrenceId, nowMillis, actualAmountCents)
+    }
+
+    private suspend fun confirmRecurringOccurrenceInTransaction(
+        occurrenceId: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        actualAmountCents: Long? = null
+    ): Long = db.withTransaction {
+        val occ = db.recurringDao().getOccurrence(occurrenceId)
+            ?: throw IllegalStateException("预期记录不存在")
+        if (occ.status == RecurringOccurrenceStatus.CONFIRMED) {
+            val linked = occ.transactionId?.let { db.transactionDao().getById(it) }
+            if (linked != null && linked.deletedAtMillis == null) return@withTransaction linked.id
         }
+        require(occ.status == RecurringOccurrenceStatus.PENDING) { "只有待确认的预期可以入账" }
+        val rule = db.recurringDao().getBill(occ.ruleId)
+            ?: throw IllegalStateException("周期账单规则已不存在")
+        require(rule.enabled && rule.cancelledAtMillis == null) { "周期规则已取消，不能确认入账" }
+        val resolvedAmount = if (rule.variableAmount) {
+            val actual = actualAmountCents ?: occ.amountCents.takeIf { it > 0L }
+                ?: throw IllegalArgumentException("请填写本期实际金额")
+            require(actual > 0L) { "本期实际金额必须大于 0" }
+            actual
+        } else {
+            require(actualAmountCents == null || actualAmountCents == occ.amountCents) {
+                "固定金额规则请按预期金额确认"
+            }
+            occ.amountCents
+        }
+        val sourceDraftId = "recurring:${rule.id}:${occ.periodKey}"
+        val existing = db.transactionDao().getBySourceDraftId(sourceDraftId)
+        val txId = if (existing != null) {
+            if (rule.variableAmount && existing.amountCents != resolvedAmount) {
+                // 撤销后按新实际金额重新确认：回收站里保留的旧交易需同步金额，不能沿用旧值。
+                val updated = existing.copy(amountCents = resolvedAmount)
+                db.transactionDao().updateTransaction(
+                    updated.copy(dedupFingerprint = BillFingerprint.compute(updated))
+                )
+            }
+            if (existing.deletedAtMillis != null) {
+                db.transactionDao().restoreTransaction(existing.id)
+            }
+            existing.id
+        } else {
+            val catExists = db.categoryDao().getAllCategories().any { it.id == occ.categoryId }
+            val activeLedgers = db.ledgerDao().getActiveLedgers()
+            val ledgerId = rule.ledgerId?.takeIf { id -> db.ledgerDao().getAllLedgers().any { it.id == id } }
+                ?: activeLedgers.firstOrNull { it.isDefault }?.id
+                ?: activeLedgers.firstOrNull()?.id
+            val draft = TransactionDraftFactory.fromRecurring(
+                occurrence = occ.copy(amountCents = resolvedAmount),
+                rule = rule,
+                categoryExists = catExists,
+                ledgerId = ledgerId,
+                nowMillis = nowMillis
+            )
+            draftWriter.persistInTransaction(draft, learning = null).transactionId
+        }
+        val confirmedAmount = if (rule.variableAmount) {
+            resolvedAmount
+        } else {
+            occ.amountCents
+        }
+        db.recurringDao().updateOccurrence(
+            occ.copy(
+                amountCents = confirmedAmount,
+                status = RecurringOccurrenceStatus.CONFIRMED,
+                transactionId = txId,
+                resolvedAtMillis = nowMillis
+            )
+        )
+        txId
     }
 
     /**
@@ -1581,6 +1638,13 @@ class BookkeepingRepository(
         occurrenceId: Long,
         nowMillis: Long = System.currentTimeMillis()
     ) = withContext(Dispatchers.IO) {
+        skipRecurringOccurrenceInTransaction(occurrenceId, nowMillis)
+    }
+
+    private suspend fun skipRecurringOccurrenceInTransaction(
+        occurrenceId: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
         db.withTransaction {
             val occ = db.recurringDao().getOccurrence(occurrenceId) ?: return@withTransaction
             if (occ.status == RecurringOccurrenceStatus.PENDING) {
@@ -1596,6 +1660,13 @@ class BookkeepingRepository(
         ruleId: Long,
         nowMillis: Long = System.currentTimeMillis()
     ) = withContext(Dispatchers.IO) {
+        cancelRecurringBillInTransaction(ruleId, nowMillis)
+    }
+
+    private suspend fun cancelRecurringBillInTransaction(
+        ruleId: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
         db.withTransaction {
             db.recurringDao().cancelBill(ruleId, nowMillis)
             db.recurringDao().cancelPendingForRule(ruleId, nowMillis)
@@ -1661,44 +1732,52 @@ class BookkeepingRepository(
         note: String,
         entries: List<DraftSnapshotEntry>
     ): Long = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            val id = if (periodId == null || periodId == 0L) {
-                db.assetSnapshotDao().insertPeriod(
-                    AssetSnapshotPeriodEntity(
-                        title = title,
-                        recordedAtMillis = recordedAtMillis,
-                        note = note
-                    )
+        saveSnapshotPeriodInTransaction(periodId, title, recordedAtMillis, note, entries)
+    }
+
+    private suspend fun saveSnapshotPeriodInTransaction(
+        periodId: Long?,
+        title: String,
+        recordedAtMillis: Long,
+        note: String,
+        entries: List<DraftSnapshotEntry>
+    ): Long = db.withTransaction {
+        val id = if (periodId == null || periodId == 0L) {
+            db.assetSnapshotDao().insertPeriod(
+                AssetSnapshotPeriodEntity(
+                    title = title,
+                    recordedAtMillis = recordedAtMillis,
+                    note = note
                 )
-            } else {
-                db.assetSnapshotDao().updatePeriod(
-                    AssetSnapshotPeriodEntity(
-                        id = periodId,
-                        title = title,
-                        recordedAtMillis = recordedAtMillis,
-                        note = note
-                    )
-                )
-                db.assetSnapshotDao().deleteEntriesForPeriod(periodId)
-                periodId
-            }
-            db.assetSnapshotDao().insertEntries(
-                entries.map {
-                    AssetSnapshotEntryEntity(
-                        periodId = id,
-                        accountId = it.accountId,
-                        accountNameSnapshot = it.accountName,
-                        groupTypeSnapshot = it.groupType,
-                        iconKeySnapshot = it.iconKey,
-                        colorHexSnapshot = it.colorHex,
-                        balanceCents = it.balanceCents,
-                        isLiability = it.isLiability,
-                        note = it.note
-                    )
-                }
             )
-            id
+        } else {
+            db.assetSnapshotDao().updatePeriod(
+                AssetSnapshotPeriodEntity(
+                    id = periodId,
+                    title = title,
+                    recordedAtMillis = recordedAtMillis,
+                    note = note
+                )
+            )
+            db.assetSnapshotDao().deleteEntriesForPeriod(periodId)
+            periodId
         }
+        db.assetSnapshotDao().insertEntries(
+            entries.map {
+                AssetSnapshotEntryEntity(
+                    periodId = id,
+                    accountId = it.accountId,
+                    accountNameSnapshot = it.accountName,
+                    groupTypeSnapshot = it.groupType,
+                    iconKeySnapshot = it.iconKey,
+                    colorHexSnapshot = it.colorHex,
+                    balanceCents = it.balanceCents,
+                    isLiability = it.isLiability,
+                    note = it.note
+                )
+            }
+        )
+        id
     }
 
     suspend fun deleteSnapshotPeriod(period: AssetSnapshotPeriodEntity) = withContext(Dispatchers.IO) {
@@ -1707,11 +1786,14 @@ class BookkeepingRepository(
 
     // === Amortization / Depreciation CRUD ===
     suspend fun saveAmortizationItem(item: AmortizationItemEntity): Long = withContext(Dispatchers.IO) {
+        saveAmortizationItemInTransaction(item)
+    }
+
+    private suspend fun saveAmortizationItemInTransaction(item: AmortizationItemEntity): Long =
         if (item.id == 0L) db.amortizationDao().insert(item) else {
             db.amortizationDao().update(item)
             item.id
         }
-    }
 
     suspend fun getAmortizationItemById(id: Long): AmortizationItemEntity? = withContext(Dispatchers.IO) {
         db.amortizationDao().getById(id)
@@ -1723,6 +1805,326 @@ class BookkeepingRepository(
 
     suspend fun incrementAmortizationUsage(id: Long) = withContext(Dispatchers.IO) {
         db.amortizationDao().incrementUsage(id)
+    }
+
+    data class AssetDraftConfirmResult(
+        val savedItemId: Long,
+        val savedTransactionId: Long?,
+        val updatedDraft: AiAssetDraft
+    )
+
+    data class ChatDraftConfirmResult(
+        val bookedDraft: AiTransactionDraft,
+        val savedTransaction: TransactionEntity,
+        val epoch: Long,
+        val alreadySaved: Boolean = false
+    )
+
+    data class CancelDraftsOutcome(
+        val cancelledCount: Int,
+        val mismatch: Boolean,
+        val inserted: Boolean
+    )
+
+    /** 单事务原子确认资产/订阅草稿：保存资产项 + 可选关联支出流水 + 更新聊天卡片状态。 */
+    suspend fun confirmAssetDraftInTransaction(
+        message: AiChatMessageEntity,
+        draftId: String,
+        entity: AmortizationItemEntity,
+        transactionDraftFactory: (Long) -> TransactionDraft?
+    ): AssetDraftConfirmResult = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val stale = "草稿已变化，请重新核对"
+            val chatDao = db.aiChatDao()
+            val currentMsg = requireNotNull(chatDao.messageInSession(message.id, message.sessionId)) { stale }
+            val payload = requireNotNull(AiDraftPayloadCodec.decode(currentMsg.payloadJson)) { stale }
+            val current = requireNotNull(payload.assetDraft?.takeIf { it.draftId == draftId }) { stale }
+            require(!current.saved && !current.cancelled) { stale }
+            val savedItemId = saveAmortizationItemInTransaction(entity)
+            val txDraft = transactionDraftFactory(savedItemId)
+            val savedTxId = txDraft?.let {
+                draftWriter.persistInTransaction(
+                    draft = it,
+                    learning = LearningOptions(origin = EvidenceOrigin.MODEL_BACKFILL)
+                ).transactionId
+            }
+            val updated = current.copy(
+                saved = true,
+                savedItemId = savedItemId,
+                savedTransactionId = savedTxId
+            )
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(payload.copy(assetDraft = updated))
+                )
+            )
+            AssetDraftConfirmResult(
+                savedItemId = savedItemId,
+                savedTransactionId = savedTxId,
+                updatedDraft = updated
+            )
+        }
+    }
+
+    /** 单事务取消资产/订阅草稿：核对未入账且未取消后标记 cancelled。 */
+    suspend fun cancelAssetDraftInTransaction(
+        message: AiChatMessageEntity,
+        draftId: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val chatDao = db.aiChatDao()
+            val currentMsg = chatDao.messageInSession(message.id, message.sessionId) ?: return@withTransaction false
+            val payload = AiDraftPayloadCodec.decode(currentMsg.payloadJson) ?: return@withTransaction false
+            val current = payload.assetDraft?.takeIf { it.draftId == draftId } ?: return@withTransaction false
+            if (current.saved || current.cancelled) return@withTransaction false
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(payload.copy(assetDraft = current.copy(cancelled = true)))
+                )
+            )
+            true
+        }
+    }
+
+    /** 单事务撤销资产/订阅草稿：先校验关联流水未被修改且无有效冲减，再原子删除资产 + 软删流水 + 更新聊天卡片。 */
+    suspend fun undoAssetDraftInTransaction(
+        message: AiChatMessageEntity,
+        draftId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): AiAssetDraft = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val stale = "草稿已变化，请重新核对"
+            val chatDao = db.aiChatDao()
+            val currentMsg = requireNotNull(chatDao.messageInSession(message.id, message.sessionId)) { stale }
+            val payload = requireNotNull(AiDraftPayloadCodec.decode(currentMsg.payloadJson)) { stale }
+            val current = requireNotNull(payload.assetDraft?.takeIf { it.draftId == draftId && it.saved }) { stale }
+
+            val savedItem = current.savedItemId?.let { db.amortizationDao().getById(it) }
+            val savedTxId = current.savedTransactionId
+            var txToSoftDelete: TransactionEntity? = null
+            if (savedTxId != null) {
+                val tx = db.transactionDao().getById(savedTxId)
+                    ?: throw IllegalStateException("关联支出记录已不存在，请到账单与物品页手动核对")
+                if (tx.deletedAtMillis != null) {
+                    throw IllegalStateException("关联支出已在回收站中，请到账单与物品页手动核对")
+                }
+                val linkedOffsets = db.transactionDao().countActiveOffsetsForTarget(savedTxId)
+                if (linkedOffsets > 0) {
+                    throw IllegalStateException("关联支出已有 $linkedOffsets 笔退款/报销冲减，请先处理冲减后再撤销")
+                }
+                val expectedPurchaseMillis = FormatUtils.parseIsoDateTime(current.startDateIso, "")
+                val unchanged = tx.rootType == RootType.EXPENSE &&
+                    tx.eventId == null &&
+                    tx.offsetTargetId == null &&
+                    tx.amortizationItemId == current.savedItemId &&
+                    tx.amountCents == current.amountCents &&
+                    tx.merchant == current.name.trim() &&
+                    tx.note == current.note.trim() &&
+                    (current.startDateIso.isBlank() || tx.occurredAtMillis == expectedPurchaseMillis)
+                if (!unchanged) {
+                    throw IllegalStateException("关联支出入账后已被修改，不能自动撤销，请手动处理")
+                }
+                txToSoftDelete = tx
+            }
+
+            if (savedItem != null) {
+                db.amortizationDao().delete(savedItem)
+            }
+            if (txToSoftDelete != null) {
+                db.transactionDao().softDeleteTransaction(txToSoftDelete.id, nowMillis)
+                personalMemory.removeEvidenceForTransaction(txToSoftDelete.stableId)
+            }
+            val reverted = current.copy(saved = false, savedItemId = null, savedTransactionId = null)
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(payload.copy(assetDraft = reverted))
+                )
+            )
+            reverted
+        }
+    }
+
+    /** 单事务批量取消草稿并写入用户指令与助手回执消息。 */
+    suspend fun cancelDraftsWithMessagesInTransaction(
+        sessionId: Long,
+        targetMessageIds: List<Long>,
+        expectedCount: Int?,
+        userMessage: AiChatMessageEntity,
+        assistantReplyFactory: (cancelledCount: Int, mismatch: Boolean) -> AiChatMessageEntity
+    ): CancelDraftsOutcome = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val chatDao = db.aiChatDao()
+            if (chatDao.getSession(sessionId) == null) {
+                return@withTransaction CancelDraftsOutcome(0, mismatch = false, inserted = false)
+            }
+            val targetSet = targetMessageIds.toSet()
+            val targets = chatDao.getMessagesForSession(sessionId).filter { it.id in targetSet }
+            var cancelledCount = 0
+            var mismatch = false
+            val updates = mutableListOf<AiChatMessageEntity>()
+            targets.forEach { message ->
+                val payload = AiDraftPayloadCodec.decode(message.payloadJson) ?: return@forEach
+                if (expectedCount != null && payload.drafts.count { !it.saved && !it.cancelled } != expectedCount) {
+                    mismatch = true
+                    return@forEach
+                }
+                var changed = false
+                val drafts = payload.drafts.map { draft ->
+                    if (!draft.saved && !draft.cancelled) {
+                        changed = true
+                        cancelledCount += 1
+                        draft.copy(cancelled = true, revision = draft.revision + 1)
+                    } else draft
+                }
+                if (changed) {
+                    updates += message.copy(payloadJson = AiDraftPayloadCodec.encode(payload.copy(drafts = drafts)))
+                }
+            }
+            if (!mismatch) {
+                updates.forEach { chatDao.update(it) }
+            } else {
+                cancelledCount = 0
+            }
+            chatDao.insert(userMessage.copy(sessionId = sessionId))
+            val assistantMessage = assistantReplyFactory(cancelledCount, mismatch).copy(sessionId = sessionId)
+            chatDao.insert(assistantMessage)
+            chatDao.touchSession(sessionId, assistantMessage.createdAtMillis)
+            CancelDraftsOutcome(cancelledCount, mismatch, inserted = true)
+        }
+    }
+
+    /** 单事务取消单张草稿卡片内全部未入账草稿。 */
+    suspend fun cancelDraftCardInTransaction(message: AiChatMessageEntity): Int = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val chatDao = db.aiChatDao()
+            val latest = chatDao.messageInSession(message.id, message.sessionId) ?: return@withTransaction 0
+            val payload = AiDraftPayloadCodec.decode(latest.payloadJson) ?: return@withTransaction 0
+            var count = 0
+            val drafts = payload.drafts.map { draft ->
+                if (!draft.saved && !draft.cancelled) {
+                    count += 1
+                    draft.copy(cancelled = true, revision = draft.revision + 1)
+                } else draft
+            }
+            if (count == 0) return@withTransaction 0
+            chatDao.update(latest.copy(payloadJson = AiDraftPayloadCodec.encode(payload.copy(drafts = drafts))))
+            count
+        }
+    }
+
+    /** 单事务确认普通流水草稿：核对版本/取消状态 + 幂等落库 + 更新聊天卡片状态，避免已落库却卡片未同步。 */
+    suspend fun confirmChatDraftInTransaction(
+        message: AiChatMessageEntity,
+        proposedDraft: AiTransactionDraft,
+        transactionDraft: TransactionDraft,
+        learning: LearningOptions
+    ): ChatDraftConfirmResult = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val chatDao = db.aiChatDao()
+            val txDao = db.transactionDao()
+            val epoch = currentLedgerEpoch()
+            val currentMsg = requireNotNull(chatDao.messageInSession(message.id, message.sessionId)) {
+                "草稿已不存在，请重新核对"
+            }
+            val currentPayload = requireNotNull(AiDraftPayloadCodec.decode(currentMsg.payloadJson)) {
+                "草稿数据异常，请重新核对"
+            }
+            val currentDraft = currentPayload.drafts.firstOrNull { it.draftId == proposedDraft.draftId }
+                ?: throw IllegalStateException("草稿已不存在，请重新核对")
+            if (proposedDraft.revision != currentDraft.revision) {
+                throw IllegalStateException("草稿已更新，请重新确认")
+            }
+            if (currentDraft.cancelled) {
+                throw IllegalStateException("草稿已取消，请重新输入")
+            }
+            if (currentDraft.saved) {
+                val existingTx = currentDraft.savedTransactionId?.let { txDao.getById(it) }
+                    ?: txDao.getBySourceDraftId(currentDraft.draftId)
+                    ?: throw IllegalStateException("该草稿已入账，请勿重复确认")
+                return@withTransaction ChatDraftConfirmResult(
+                    bookedDraft = currentDraft,
+                    savedTransaction = existingTx,
+                    epoch = currentDraft.savedLedgerEpoch ?: epoch,
+                    alreadySaved = true
+                )
+            }
+            val txId = draftWriter.persistInTransaction(transactionDraft, learning).transactionId
+            val savedTx = requireNotNull(txDao.getById(txId)) { "账单落库后读取失败" }
+            val ledgerIds = txDao.getLedgerIdsForTransaction(savedTx.id)
+            val signature = AiDraftUndoGuard.signature(savedTx, ledgerIds)
+            val bookedDraft = proposedDraft.copy(
+                bookingIssue = "",
+                saved = true,
+                savedTransactionId = savedTx.id,
+                savedTxSignature = signature,
+                savedLedgerEpoch = epoch,
+                savedStableUid = savedTx.stableId
+            )
+            val updatedDrafts = currentPayload.drafts.map {
+                if (it.draftId == proposedDraft.draftId) bookedDraft else it
+            }
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(currentPayload.copy(drafts = updatedDrafts))
+                )
+            )
+            ChatDraftConfirmResult(
+                bookedDraft = bookedDraft,
+                savedTransaction = savedTx,
+                epoch = epoch,
+                alreadySaved = false
+            )
+        }
+    }
+
+    /** 异常回读补偿：若草稿流水已按 sourceDraftId 落库但卡片尚未更新，幂等补齐卡片已入账状态。 */
+    suspend fun reconcileSavedDraftCardIfPersisted(
+        message: AiChatMessageEntity,
+        draftId: String
+    ): ChatDraftConfirmResult? = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val txDao = db.transactionDao()
+            val savedTx = txDao.getBySourceDraftId(draftId)
+                ?.takeIf { it.deletedAtMillis == null }
+                ?: return@withTransaction null
+            val chatDao = db.aiChatDao()
+            val currentMsg = chatDao.messageInSession(message.id, message.sessionId) ?: return@withTransaction null
+            val currentPayload = AiDraftPayloadCodec.decode(currentMsg.payloadJson) ?: return@withTransaction null
+            val currentDraft = currentPayload.drafts.firstOrNull { it.draftId == draftId } ?: return@withTransaction null
+            val epoch = currentLedgerEpoch()
+            if (currentDraft.saved) {
+                return@withTransaction ChatDraftConfirmResult(
+                    bookedDraft = currentDraft,
+                    savedTransaction = savedTx,
+                    epoch = currentDraft.savedLedgerEpoch ?: epoch,
+                    alreadySaved = true
+                )
+            }
+            val ledgerIds = txDao.getLedgerIdsForTransaction(savedTx.id)
+            val signature = AiDraftUndoGuard.signature(savedTx, ledgerIds)
+            val syncedDraft = currentDraft.copy(
+                bookingIssue = "",
+                saved = true,
+                savedTransactionId = savedTx.id,
+                savedTxSignature = signature,
+                savedLedgerEpoch = epoch,
+                savedStableUid = savedTx.stableId
+            )
+            val updatedDrafts = currentPayload.drafts.map {
+                if (it.draftId == draftId) syncedDraft else it
+            }
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(currentPayload.copy(drafts = updatedDrafts))
+                )
+            )
+            ChatDraftConfirmResult(
+                bookedDraft = syncedDraft,
+                savedTransaction = savedTx,
+                epoch = epoch,
+                alreadySaved = true
+            )
+        }
     }
 
     // === AI Providers CRUD (API keys stored exclusively in AndroidKeyStore-backed ApiKeyVault) ===

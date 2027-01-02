@@ -214,6 +214,52 @@ data class TuanJiUiState(
 )
 "@
     Invoke-Check $r18ToastRoot '[R18]' 'TuanJiUiState 重新引入 toastMessage'
+
+    # R19：协程/挂起上下文内对挂起调用使用裸 runCatching 必须被拦截；合法用法应放行
+    $r19LaunchRoot = New-Fixture 'r19-launch-runcatching' $legalBuild 'import java.time.LocalDate'
+    New-Item -ItemType Directory -Path (Join-Path $r19LaunchRoot 'app/src/main/java/fixture') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $r19LaunchRoot 'app/src/main/java/fixture/BadWidget.kt') -Encoding UTF8 -Value @"
+package fixture
+class BadWidget {
+    private suspend fun loadLabels(): String = "ok"
+    fun refresh(scope: Any) {
+        widgetScope.launch {
+            val labels = runCatching { loadLabels() }.getOrDefault("")
+            val theme = runCatching { prefs.selectedTheme.first() }.getOrDefault("default")
+        }
+    }
+}
+"@
+    Invoke-Check $r19LaunchRoot '[R19]' 'launch 协程块内裸 runCatching 包装挂起调用'
+
+    $r19SuspendRoot = New-Fixture 'r19-suspend-runcatching' $legalBuild 'import java.time.LocalDate'
+    New-Item -ItemType Directory -Path (Join-Path $r19SuspendRoot 'app/src/main/java/fixture') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $r19SuspendRoot 'app/src/main/java/fixture/BadSuspend.kt') -Encoding UTF8 -Value @"
+package fixture
+class BadSuspend {
+    suspend fun fetchData(): String {
+        return runCatching { withContext(Dispatchers.IO) { "data" } }.getOrDefault("")
+    }
+}
+"@
+    Invoke-Check $r19SuspendRoot '[R19]' 'suspend 函数内裸 runCatching 包装 withContext'
+
+    $r19LegalRoot = New-Fixture 'r19-legal-cancellable' $legalBuild 'import java.time.LocalDate'
+    New-Item -ItemType Directory -Path (Join-Path $r19LegalRoot 'app/src/main/java/fixture') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $r19LegalRoot 'app/src/main/java/fixture/GoodCoroutine.kt') -Encoding UTF8 -Value @"
+package fixture
+class GoodCoroutine {
+    private suspend fun loadLabels(): String = "ok"
+    fun refresh() {
+        widgetScope.launch {
+            val labels = runCatchingCancellable { loadLabels() }.getOrDefault("")
+            val parsed = runCatching { "42".toInt() }.getOrDefault(0)
+        }
+    }
+    fun syncHelper(items: List<String>): String = runCatching { items.first() }.getOrDefault("")
+}
+"@
+    Invoke-Check $r19LegalRoot 'PASS' '合法 runCatchingCancellable 与非挂起 runCatching'
 } finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
