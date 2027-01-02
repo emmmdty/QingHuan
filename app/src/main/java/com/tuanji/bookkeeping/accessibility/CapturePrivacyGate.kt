@@ -164,7 +164,9 @@ internal class CapturePrivacyGate(
         } catch (cancel: CancellationException) {
             throw cancel
         } finally {
-            val deleted = screenshotFile?.let { deleteTempFile(it) } ?: true
+            val deleted = screenshotFile?.let { file ->
+                deleteTempFile(file, allowedDir = tempScreenshotDir)
+            } ?: true
             val sweepDir = tempScreenshotDir
                 ?: screenshotFile?.parentFile?.takeIf { it.name == TEMP_SCREENSHOT_DIR_NAME }
             cleanupStaleTempScreenshots(
@@ -184,13 +186,27 @@ internal class CapturePrivacyGate(
 
         fun tempScreenshotDir(cacheDir: File): File = File(cacheDir, TEMP_SCREENSHOT_DIR_NAME)
 
-        internal fun deleteTempFile(file: File): Boolean {
+        internal fun isDirectlyInsideAllowedTempDir(file: File, allowedDir: File): Boolean {
+            val canonicalAllowed = runCatching { allowedDir.canonicalFile }.getOrNull() ?: return false
+            if (canonicalAllowed.name != TEMP_SCREENSHOT_DIR_NAME) return false
+            val canonicalFile = runCatching { file.canonicalFile }.getOrNull() ?: return false
+            // 严禁删除目录本身、../ 越界路径或符号链接指向外部目录的文件
+            return canonicalFile.parentFile == canonicalAllowed
+        }
+
+        internal fun deleteTempFile(
+            file: File,
+            allowedDir: File? = null
+        ): Boolean {
+            if (allowedDir != null && !isDirectlyInsideAllowedTempDir(file, allowedDir)) {
+                return false
+            }
             if (!file.exists()) return true
             val firstTry = runCatching { file.delete() }.getOrDefault(false)
             if (firstTry || !file.exists()) return true
             val retry = runCatching { file.delete() }.getOrDefault(false)
             if (retry || !file.exists()) return true
-            runCatching { file.deleteOnExit() }
+            runCatching { file.deleteOnExit() }.getOrNull()
             return false
         }
 
@@ -219,7 +235,7 @@ internal class CapturePrivacyGate(
                 val isStale = nowMillis - lastMod >= staleThresholdMillis
                 val isCurrentResidual = includeNewerThanMillis != null && lastMod >= includeNewerThanMillis
                 if (isStale || isCurrentResidual) {
-                    if (deleteTempFile(file)) {
+                    if (deleteTempFile(file, allowedDir = dir)) {
                         removed++
                     }
                 }

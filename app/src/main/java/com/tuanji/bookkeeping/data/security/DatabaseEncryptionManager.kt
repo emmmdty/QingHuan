@@ -101,14 +101,20 @@ object DatabaseEncryptionManager {
         }
         for (item in chain) {
             val message = item.message.orEmpty().lowercase(Locale.ROOT)
-            val className = item.javaClass.simpleName.lowercase(Locale.ROOT)
+            val className = item.javaClass.simpleName
+            val isSqliteCorruptClass = className.equals("SQLiteDatabaseCorruptException", ignoreCase = true)
+            val hasDbCorruptMessage = message.contains("corrupt") && (
+                message.contains("database") ||
+                    message.contains("sqlite") ||
+                    message.contains("sqlcipher")
+                )
             if (
-                className.contains("corrupt") ||
+                isSqliteCorruptClass ||
+                hasDbCorruptMessage ||
                 message.contains("file is not a database") ||
                 message.contains("file is encrypted") ||
                 message.contains("database disk image is malformed") ||
-                message.contains("hmac") ||
-                message.contains("corrupt")
+                message.contains("hmac")
             ) {
                 return true
             }

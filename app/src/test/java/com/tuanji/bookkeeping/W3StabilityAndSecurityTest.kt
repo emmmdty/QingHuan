@@ -123,7 +123,7 @@ class W3StabilityAndSecurityTest {
                     } else {
                         stallConnected.complete(Unit)
                         releaseStall.await(10, TimeUnit.SECONDS)
-                        runCatching { socket.close() }
+                        runCatching { socket.close() }.getOrNull()
                     }
                 } catch (_: Throwable) {
                     if (server.isClosed) break
@@ -154,8 +154,8 @@ class W3StabilityAndSecurityTest {
             assertTrue("GET 取消不应等到 30s 读超时，实际 ${elapsedMs}ms", elapsedMs < 3_500L)
         } finally {
             releaseStall.countDown()
-            runCatching { server.close() }
-            runCatching { thread.interrupt() }
+            runCatching { server.close() }.getOrNull()
+            runCatching { thread.interrupt() }.getOrNull()
         }
     }
 
@@ -208,13 +208,27 @@ class W3StabilityAndSecurityTest {
             assertEquals(0, removedFromAttachments)
             assertTrue(userAttachment.exists())
 
-            // deleteTempFile：正常文件返回 true，无法删除的非空目录返回 false 且不抛异常
+            // deleteTempFile：专属目录内正常文件返回 true 并删除；目录外/越界路径一律拒绝删除
             val single = File(tempDir, "single.jpg").apply { writeBytes(byteArrayOf(1)) }
-            assertTrue(CapturePrivacyGate.deleteTempFile(single))
+            assertTrue(CapturePrivacyGate.deleteTempFile(single, allowedDir = tempDir))
             assertFalse(single.exists())
+
+            // 直接指向用户附件目录的文件不得被删除
+            assertFalse(CapturePrivacyGate.deleteTempFile(userAttachment, allowedDir = tempDir))
+            assertTrue(userAttachment.exists())
+
+            // 通过 ../ 路径穿越指向用户附件目录的越界路径必须拒绝删除
+            val traversalFile = File(tempDir, "../attachments/${userAttachment.name}")
+            assertFalse(CapturePrivacyGate.deleteTempFile(traversalFile, allowedDir = tempDir))
+            assertTrue(userAttachment.exists())
+
+            // 允许目录本身不可被删除
+            assertFalse(CapturePrivacyGate.deleteTempFile(tempDir, allowedDir = tempDir))
+            assertTrue(tempDir.exists())
+
             val nonEmptyDir = File(tempDir, "undeletable_dir").apply { mkdirs() }
             File(nonEmptyDir, "child.txt").writeText("x")
-            assertFalse(CapturePrivacyGate.deleteTempFile(nonEmptyDir))
+            assertFalse(CapturePrivacyGate.deleteTempFile(nonEmptyDir, allowedDir = tempDir))
         } finally {
             root.deleteRecursively()
         }

@@ -8,6 +8,7 @@ import com.tuanji.bookkeeping.ai.readStreamingReply
 import com.tuanji.bookkeeping.data.model.AiProtocol
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -19,6 +20,8 @@ import org.junit.Before
 import org.junit.Test
 import java.io.BufferedReader
 import java.io.StringReader
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class AiChatTaskManagerTest {
@@ -243,28 +246,77 @@ class AiChatTaskManagerTest {
     }
 
     @Test
-    fun doneNotificationIdAvoids14BitCollisionAndStaysInPositiveFixedRange() {
-        val base = 42_000
-        val maxExpected = base + 0x3FFF_FFFF
+    fun concurrentRebindAndProgressUpdatesDoNotDropStreamingOrPhaseUpdates() = runBlocking {
+        val handleReady = CompletableDeferred<AiChatTaskManager.TaskHandle>()
+        val finishTask = CompletableDeferred<Unit>()
+
+        assertTrue(
+            AiChatTaskManager.launchTask(initialSessionId = null, canStop = true) { handle ->
+                handleReady.complete(handle)
+                finishTask.await()
+                null
+            }
+        )
+        val handle = handleReady.await()
+        val deltaCount = 200
+        val startGate = CountDownLatch(1)
+
+        val rebindJob = async(Dispatchers.Default) {
+            startGate.await(3, TimeUnit.SECONDS)
+            for (sid in 700L..740L) {
+                assertTrue(handle.rebindSession(sid))
+            }
+        }
+        val streamJob = async(Dispatchers.Default) {
+            startGate.await(3, TimeUnit.SECONDS)
+            repeat(deltaCount) {
+                handle.appendStreamingDelta("a")
+            }
+        }
+        val progressJob = async(Dispatchers.Default) {
+            startGate.await(3, TimeUnit.SECONDS)
+            repeat(50) { idx ->
+                handle.updateProgress(AiProgressUpdate(AiProgressPhase.TOOL_CALL, "步骤 $idx"))
+            }
+        }
+
+        startGate.countDown()
+        rebindJob.await()
+        streamJob.await()
+        progressJob.await()
+
+        val state = AiChatTaskManager.activeTaskForSession(740L)
+        assertNotNull("重绑定后最终会话 740 必须持有活跃任务", state)
+        assertEquals(deltaCount, state!!.streamingText.length)
+        assertTrue(handle.enterCommitting())
+        assertTrue(AiChatTaskManager.activeTaskForSession(740L)?.committing == true)
+
+        finishTask.complete(Unit)
+        val clearDeadline = System.currentTimeMillis() + 3_000L
+        while (AiChatTaskManager.hasActiveTasks() && System.currentTimeMillis() < clearDeadline) {
+            Thread.sleep(15)
+        }
+        assertFalse(AiChatTaskManager.hasActiveTasks())
+    }
+
+    @Test
+    fun doneNotificationTagIsCollisionFreeAcrossFull64BitLongSpace() {
+        assertEquals(42_000, AiChatTaskManager.doneNotificationId())
+        val xorCollidingPairA = 0L
+        val xorCollidingPairB = (1L shl 30) or (1L shl 60)
+        assertFalse(
+            AiChatTaskManager.doneNotificationTag(xorCollidingPairA) ==
+                AiChatTaskManager.doneNotificationTag(xorCollidingPairB)
+        )
         val samples = listOf(
             0L, 1L, 2L, 1L + 16_384L, 1L + (1L shl 30), 1L + (1L shl 32),
-            -1L, Long.MIN_VALUE, Long.MAX_VALUE
+            xorCollidingPairB, -1L, Long.MIN_VALUE, Long.MAX_VALUE
         )
-        for (sid in samples) {
-            val id = AiChatTaskManager.doneNotificationId(sid)
-            assertTrue("通知 ID 须为正整数且 >= $base: $id", id in base..maxExpected)
-        }
-        // 低 14 位相同的不同会话 ID 不应再直接碰撞
-        assertFalse(
-            AiChatTaskManager.doneNotificationId(1L) == AiChatTaskManager.doneNotificationId(1L + 16_384L)
-        )
-        assertFalse(
-            AiChatTaskManager.doneNotificationId(1L) == AiChatTaskManager.doneNotificationId(1L + (1L shl 30))
-        )
-        assertFalse(
-            AiChatTaskManager.doneNotificationId(1L) == AiChatTaskManager.doneNotificationId(1L + (1L shl 32))
-        )
-        val sequential = (1L..10_000L).map { AiChatTaskManager.doneNotificationId(it) }.toSet()
+        val tags = samples.map { AiChatTaskManager.doneNotificationTag(it) }
+        assertEquals(samples.size, tags.toSet().size)
+        assertTrue(tags.all { it.startsWith("chat_session_") })
+
+        val sequential = (1L..10_000L).map { AiChatTaskManager.doneNotificationTag(it) }.toSet()
         assertEquals(10_000, sequential.size)
     }
 }
