@@ -318,6 +318,60 @@ interface TransactionDao {
     fun observeWithDetailsInRange(startMillis: Long, endMillis: Long): Flow<List<TransactionWithDetails>>
 
     @Transaction
+    @Query("SELECT * FROM transactions WHERE deletedAtMillis IS NULL AND occurredAtMillis BETWEEN :startMillis AND :endMillis ORDER BY occurredAtMillis DESC, id DESC")
+    suspend fun getWithDetailsInRange(startMillis: Long, endMillis: Long): List<TransactionWithDetails>
+
+    /**
+     * Harness 活跃账单预筛选查询：
+     * - 始终限定 `t.deletedAtMillis IS NULL`，走 v9 组合索引 `(deletedAtMillis, occurredAtMillis, id)`；
+     * - 经 `LEFT JOIN transactions o ON o.id = t.offsetTargetId` 严格保持冲减单沿用原支出属性的语义；
+     * - 保留冲减行给上层计算 `aggregateMatched`，避免 `includeOffsets = false` 时漏扣有效冲减净额。
+     *
+     * @param categoryFilterMode 0 = 不过滤分类；1 = 包含 categoryIds；2 = 排除 categoryIds；3 = 空包含集合（恒不命中）
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT t.* FROM transactions t
+        LEFT JOIN transactions o ON o.id = t.offsetTargetId
+        WHERE t.deletedAtMillis IS NULL
+          AND t.occurredAtMillis BETWEEN :startMillis AND :endMillis
+          AND (:includeEventChildren = 1 OR t.eventId IS NULL)
+          AND (:rootType IS NULL OR t.rootType = :rootType)
+          AND (
+              :categoryFilterMode = 0
+              OR (:categoryFilterMode = 1 AND (CASE WHEN t.offsetTargetId IS NOT NULL AND o.id IS NOT NULL THEN o.categoryId ELSE t.categoryId END) IN (:categoryIds))
+              OR (:categoryFilterMode = 2 AND (CASE WHEN t.offsetTargetId IS NOT NULL AND o.id IS NOT NULL THEN o.categoryId ELSE t.categoryId END) NOT IN (:categoryIds))
+          )
+          AND (:ledgerId IS NULL OR EXISTS (
+              SELECT 1 FROM transaction_ledgers tl
+              WHERE tl.transactionId = (CASE WHEN t.offsetTargetId IS NOT NULL AND o.id IS NOT NULL THEN o.id ELSE t.id END)
+                AND tl.ledgerId = :ledgerId
+          ))
+          AND (:paymentAccountId IS NULL OR (CASE WHEN t.offsetTargetId IS NOT NULL AND o.id IS NOT NULL THEN o.paymentAccountId ELSE t.paymentAccountId END) = :paymentAccountId)
+          AND (:platformId IS NULL OR (CASE WHEN t.offsetTargetId IS NOT NULL AND o.id IS NOT NULL THEN o.platformId ELSE t.platformId END) = :platformId)
+          AND (:personId IS NULL OR (CASE WHEN t.offsetTargetId IS NOT NULL AND o.id IS NOT NULL THEN o.personId ELSE t.personId END) = :personId)
+          AND (:minOriginalCents IS NULL OR (CASE WHEN t.offsetTargetId IS NOT NULL AND o.id IS NOT NULL THEN o.amountCents ELSE t.amountCents END) >= :minOriginalCents)
+          AND (:maxOriginalCents IS NULL OR (CASE WHEN t.offsetTargetId IS NOT NULL AND o.id IS NOT NULL THEN o.amountCents ELSE t.amountCents END) <= :maxOriginalCents)
+        ORDER BY t.occurredAtMillis DESC, t.id DESC
+        """
+    )
+    suspend fun getActiveTransactionsFiltered(
+        startMillis: Long,
+        endMillis: Long,
+        includeEventChildren: Boolean,
+        rootType: String?,
+        categoryFilterMode: Int,
+        categoryIds: List<Long>,
+        ledgerId: Long?,
+        paymentAccountId: Long?,
+        platformId: Long?,
+        personId: Long?,
+        minOriginalCents: Long?,
+        maxOriginalCents: Long?
+    ): List<TransactionWithDetails>
+
+    @Transaction
     @Query(
         """
         SELECT * FROM transactions

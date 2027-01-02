@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +29,24 @@ class DatabaseMigrationTest {
         db.execSQL("INSERT INTO transaction_attachments VALUES (9,7,'fixture.jpg','caption',0)")
     }
 
+    private fun indexNames(db: SupportSQLiteDatabase, table: String): Set<String> = buildSet {
+        db.query("PRAGMA index_list(`$table`)").use { cursor ->
+            val nameIdx = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) {
+                add(cursor.getString(nameIdx))
+            }
+        }
+    }
+
+    private fun assertV9IndexesPresent(db: SupportSQLiteDatabase) {
+        val txIndexes = indexNames(db, "transactions")
+        assertTrue(txIndexes.contains("index_transactions_stableId"))
+        assertTrue(txIndexes.contains("index_transactions_deletedAtMillis_occurredAtMillis_id"))
+        assertTrue(txIndexes.contains("index_transactions_rootType_amountCents_paymentTimeMillis"))
+        val chatIndexes = indexNames(db, "ai_chat_messages")
+        assertTrue(chatIndexes.contains("index_ai_chat_messages_sessionId_createdAtMillis_id"))
+    }
+
     private fun assertPreserved(db: SupportSQLiteDatabase) {
         db.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
         db.query(
@@ -47,24 +66,63 @@ class DatabaseMigrationTest {
 
     @Test
     fun allExportedVersionsReachCurrentSchemaWithLinksIntact() {
-        for (version in 1..7) {
+        for (version in 1..8) {
             val name = "migration-test-$version.db"
             helper.createDatabase(name, version).use { seed(it) }
             helper.runMigrationsAndValidate(
-                name, 8, true,
+                name, 9, true,
                 TuanJiDatabase.MIGRATION_1_2,
                 TuanJiDatabase.MIGRATION_2_3,
                 TuanJiDatabase.MIGRATION_3_4,
                 TuanJiDatabase.MIGRATION_4_5,
                 TuanJiDatabase.MIGRATION_5_6,
                 TuanJiDatabase.MIGRATION_6_7,
-                TuanJiDatabase.MIGRATION_7_8
+                TuanJiDatabase.MIGRATION_7_8,
+                TuanJiDatabase.MIGRATION_8_9
             ).use { db ->
                 assertPreserved(db)
+                assertV9IndexesPresent(db)
                 db.query("SELECT accountLabel FROM amortization_items LIMIT 1").use { assertEquals(0, it.count) }
                 db.query("SELECT accountLabel FROM recurring_bills LIMIT 1").use { assertEquals(0, it.count) }
                 db.query("SELECT operationId, undoToken FROM harness_operations LIMIT 1").use { assertEquals(0, it.count) }
                 db.query("SELECT snapshotId, setDigest FROM harness_query_snapshots LIMIT 1").use { assertEquals(0, it.count) }
+            }
+        }
+    }
+
+    @Test
+    fun migration8To9CreatesCompositeIndexesAndAllowsDuplicateBlankStableIds() {
+        val name = "migration-8-to-9.db"
+        helper.createDatabase(name, 8).use { db ->
+            seed(db)
+            db.execSQL(
+                """INSERT INTO transactions
+                   (id,rootType,amountCents,categoryId,occurredAtMillis,merchant,note,mood,
+                    createdByAi,createdAtMillis,stableId,sourceDraftId)
+                   VALUES
+                   (8,'EXPENSE',800,1,2000,'legacy-a','','',0,2000,'',NULL),
+                   (9,'EXPENSE',900,1,3000,'legacy-b','','',0,3000,'',NULL)"""
+            )
+            db.execSQL(
+                """INSERT INTO ai_chat_sessions (id,title,createdAtMillis,updatedAtMillis)
+                   VALUES (1,'默认会话',1000,2000)"""
+            )
+            db.execSQL(
+                """INSERT INTO ai_chat_messages (id,sessionId,role,content,payloadType,createdAtMillis)
+                   VALUES (10,1,'USER','午饭 25','TEXT',1500)"""
+            )
+        }
+        helper.runMigrationsAndValidate(name, 9, true, TuanJiDatabase.MIGRATION_8_9).use { db ->
+            assertPreserved(db)
+            assertV9IndexesPresent(db)
+            db.query("SELECT COUNT(*) FROM transactions WHERE stableId = ''").use {
+                it.moveToFirst()
+                assertEquals(2, it.getInt(0))
+            }
+            db.query("SELECT content FROM ai_chat_messages WHERE sessionId = 1 ORDER BY createdAtMillis ASC, id ASC").use {
+                assertEquals(1, it.count)
+                it.moveToFirst()
+                assertEquals("午饭 25", it.getString(0))
             }
         }
     }

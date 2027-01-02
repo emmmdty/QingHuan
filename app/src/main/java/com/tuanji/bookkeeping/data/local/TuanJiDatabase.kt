@@ -90,7 +90,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         HarnessOperationEntity::class,
         HarnessQuerySnapshotEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -499,6 +499,28 @@ abstract class TuanJiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * W4 性能索引升级：
+         * - `transactions(stableId)` 使用普通索引（非 UNIQUE），避免历史老库空串 `stableId` 触发唯一约束迁移失败；
+         * - `transactions(deletedAtMillis, occurredAtMillis, id)` 覆盖活跃范围查账与倒序列表查询；
+         * - `transactions(rootType, amountCents, paymentTimeMillis)` 覆盖无障碍/通知自动捕获去重查询；
+         * - `ai_chat_messages(sessionId, createdAtMillis, id)` 覆盖单会话消息按时间顺序加载。
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_stableId` ON `transactions` (`stableId`)")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transactions_deletedAtMillis_occurredAtMillis_id` ON `transactions` (`deletedAtMillis`, `occurredAtMillis`, `id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transactions_rootType_amountCents_paymentTimeMillis` ON `transactions` (`rootType`, `amountCents`, `paymentTimeMillis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ai_chat_messages_sessionId_createdAtMillis_id` ON `ai_chat_messages` (`sessionId`, `createdAtMillis`, `id`)"
+                )
+            }
+        }
+
         private fun splitCaptureNotes(db: SupportSQLiteDatabase) {
             db.query("""SELECT id, sourceDraftId, note FROM transactions WHERE captureScene IS NULL AND orderRef IS NULL AND (
                 (sourceDraftId GLOB 'a11y_*' AND note LIKE '无障碍自动记账 · %') OR
@@ -534,7 +556,16 @@ abstract class TuanJiDatabase : RoomDatabase() {
                     val bootstrap = DatabaseEncryptionManager.prepareEncryptedDatabase(appCtx, DB_NAME)
                     val factory = SupportOpenHelperFactory(bootstrap.passphraseBytes)
                     Room.databaseBuilder(appCtx, TuanJiDatabase::class.java, DB_NAME)
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                        .addMigrations(
+                            MIGRATION_1_2,
+                            MIGRATION_2_3,
+                            MIGRATION_3_4,
+                            MIGRATION_4_5,
+                            MIGRATION_5_6,
+                            MIGRATION_6_7,
+                            MIGRATION_7_8,
+                            MIGRATION_8_9
+                        )
                         // SQLCipher 每次打开连接都要重跑 KDF；禁 WAL 多连接池，避免启动时 20+ 个查询各开连接把首屏拖到数秒。
                         .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                         .openHelperFactory(factory)

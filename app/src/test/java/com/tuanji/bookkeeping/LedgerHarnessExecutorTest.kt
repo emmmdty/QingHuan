@@ -137,7 +137,10 @@ class LedgerHarnessExecutorTest {
         var persistIdempotentHits = 0
         var failOnPersistForStableId: String? = null
         var fullScanCalls = 0
+        var activeQueryCalls = 0
         var rangeQueryCalls = 0
+        var filteredQueryCalls = 0
+        var emulateRoomSqlFilter = false
         var activeTransactionDepth = 0
         var customCapabilityPort: ProjectCapabilityPort? = null
 
@@ -158,7 +161,9 @@ class LedgerHarnessExecutorTest {
             deletedAtMillis: Long? = null,
             attachmentPaths: List<String> = emptyList(),
             paymentAccountId: Long? = null,
-            platformId: Long? = null
+            platformId: Long? = null,
+            personId: Long? = null,
+            ledgerIds: List<Long> = listOf(1L)
         ): TransactionEntity {
             val id = nextTxId++
             val tx = TransactionEntity(
@@ -170,6 +175,7 @@ class LedgerHarnessExecutorTest {
                 merchant = merchant,
                 paymentAccountId = paymentAccountId,
                 platformId = platformId,
+                personId = personId,
                 note = note,
                 createdAtMillis = occurredAtMillis,
                 deletedAtMillis = deletedAtMillis,
@@ -179,7 +185,7 @@ class LedgerHarnessExecutorTest {
                 eventId = eventId
             )
             transactions[id] = tx
-            ledgerLinks[id] = listOf(1L)
+            ledgerLinks[id] = ledgerIds
             attachments[id] = attachmentPaths.mapIndexed { idx, p ->
                 TransactionAttachmentEntity(id = id * 10 + idx, transactionId = id, localPath = p, sortOrder = idx)
             }
@@ -255,6 +261,14 @@ class LedgerHarnessExecutorTest {
             return transactions.values.map { buildDetails(it) }
         }
 
+        override suspend fun getAllActiveTransactionsWithDetails(): List<TransactionWithDetails> {
+            activeQueryCalls++
+            return transactions.values
+                .filter { it.deletedAtMillis == null }
+                .sortedWith(compareByDescending<TransactionEntity> { it.occurredAtMillis }.thenByDescending { it.id })
+                .map { buildDetails(it) }
+        }
+
         override suspend fun getTransactionsInRange(
             startMillis: Long,
             endMillis: Long
@@ -262,6 +276,45 @@ class LedgerHarnessExecutorTest {
             rangeQueryCalls++
             return transactions.values
                 .filter { it.deletedAtMillis == null && it.occurredAtMillis in startMillis..endMillis }
+                .sortedWith(compareByDescending<TransactionEntity> { it.occurredAtMillis }.thenByDescending { it.id })
+                .map { buildDetails(it) }
+        }
+
+        override suspend fun getActiveTransactionsFiltered(
+            filter: LedgerQueryFilter
+        ): List<TransactionWithDetails> {
+            if (!emulateRoomSqlFilter) {
+                return super.getActiveTransactionsFiltered(filter)
+            }
+            filteredQueryCalls++
+            val catIds = filter.categoryIds
+            if (catIds != null && catIds.isEmpty() && !filter.excludeCategories) {
+                return emptyList()
+            }
+            val start = filter.startMillis ?: Long.MIN_VALUE
+            val end = filter.endMillis ?: Long.MAX_VALUE
+            val rootName = filter.rootKind?.name
+            return transactions.values
+                .filter { t ->
+                    if (t.deletedAtMillis != null) return@filter false
+                    if (t.occurredAtMillis !in start..end) return@filter false
+                    if (!filter.includeEventChildren && t.eventId != null) return@filter false
+                    if (rootName != null && t.rootType.name != rootName) return@filter false
+                    val o = t.offsetTargetId?.let { transactions[it] }
+                    val src = if (t.offsetTargetId != null && o != null) o else t
+                    if (catIds != null && catIds.isNotEmpty()) {
+                        val inSet = src.categoryId in catIds
+                        if (inSet == filter.excludeCategories) return@filter false
+                    }
+                    if (filter.ledgerId != null && filter.ledgerId !in ledgerLinks[src.id].orEmpty()) return@filter false
+                    if (filter.paymentAccountId != null && src.paymentAccountId != filter.paymentAccountId) return@filter false
+                    if (filter.platformId != null && src.platformId != filter.platformId) return@filter false
+                    if (filter.personId != null && src.personId != filter.personId) return@filter false
+                    if (filter.minOriginalCents != null && src.amountCents < filter.minOriginalCents!!) return@filter false
+                    if (filter.maxOriginalCents != null && src.amountCents > filter.maxOriginalCents!!) return@filter false
+                    true
+                }
+                .sortedWith(compareByDescending<TransactionEntity> { it.occurredAtMillis }.thenByDescending { it.id })
                 .map { buildDetails(it) }
         }
 
@@ -1891,5 +1944,226 @@ class LedgerHarnessExecutorTest {
                 rootType = com.tuanji.bookkeeping.core.model.DraftRootType.EXPENSE
             )
         )
+    }
+
+    @Test
+    fun datelessQueryAvoidsFullDeletedScanAndSqlPushdownMatchesBruteForceAcrossOffsetScenarios() = runBlocking {
+        val travelLedger = LedgerEntity(2L, "旅行账本", "flight", 0xFF26A69A)
+
+        fun seedRichDataset(gw: FakeHarnessGateway): Pair<TransactionEntity, TransactionEntity> {
+            gw.ledgers += travelLedger
+            // 1. 回收站账单（即使商户与金额命中也绝不可进入查询，且无日期查账不得触发全库含回收站扫描）
+            gw.seedTransaction(
+                stableId = "trash-starbucks",
+                amountCents = 4_500L,
+                categoryId = catDining.id,
+                merchant = "星巴克",
+                occurredAtMillis = 1_766_500_000_000L,
+                deletedAtMillis = 1_766_600_000_000L,
+                paymentAccountId = 7L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(1L, 2L)
+            )
+            // 2. 11 月原支出 + 12 月跨月退款（原支出账户 7，退款单账户 11，验证按账户/平台/关联人/账本/分类/商户过滤都沿用原支出）
+            val novOrig = gw.seedTransaction(
+                stableId = "nov-orig",
+                amountCents = 12_000L,
+                categoryId = catDining.id,
+                merchant = "星巴克甄选",
+                occurredAtMillis = 1_762_000_000_000L,
+                note = "请客咖啡",
+                paymentAccountId = 7L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(2L)
+            )
+            gw.seedTransaction(
+                stableId = "dec-refund-for-nov",
+                amountCents = 3_000L,
+                categoryId = catDining.id,
+                merchant = "星巴克甄选",
+                occurredAtMillis = 1_766_500_000_000L,
+                offsetTargetId = novOrig.id,
+                offsetKind = OffsetKind.REFUND,
+                paymentAccountId = 11L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(2L)
+            )
+            // 3. 原支出 paymentAccountId = null，冲减单 paymentAccountId = 11：过滤 paymentAccountId = 11 绝不能误命中该冲减单
+            val nullAccountOrig = gw.seedTransaction(
+                stableId = "nov-null-acc-orig",
+                amountCents = 8_000L,
+                categoryId = catTransport.id,
+                merchant = "滴滴出行",
+                occurredAtMillis = 1_762_500_000_000L,
+                paymentAccountId = null,
+                platformId = 12L,
+                personId = 15L,
+                ledgerIds = listOf(1L)
+            )
+            gw.seedTransaction(
+                stableId = "dec-reimb-null-acc",
+                amountCents = 2_000L,
+                categoryId = catTransport.id,
+                merchant = "滴滴出行",
+                occurredAtMillis = 1_766_550_000_000L,
+                offsetTargetId = nullAccountOrig.id,
+                offsetKind = OffsetKind.REIMBURSEMENT,
+                paymentAccountId = 11L,
+                platformId = 12L,
+                personId = 15L,
+                ledgerIds = listOf(1L)
+            )
+            // 4. 12 月原支出 + 次年 1 月跨月退款（验证半开时间窗 startMillis-only / endMillis-only 下 rowDigest 与改账一致）
+            val decOrig = gw.seedTransaction(
+                stableId = "dec-orig",
+                amountCents = 9_000L,
+                categoryId = catCoffee.id,
+                merchant = "星巴克",
+                occurredAtMillis = 1_766_600_000_000L,
+                paymentAccountId = 7L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(1L, 2L)
+            )
+            gw.seedTransaction(
+                stableId = "jan-refund-for-dec",
+                amountCents = 1_500L,
+                categoryId = catCoffee.id,
+                merchant = "星巴克",
+                occurredAtMillis = 1_768_200_000_000L,
+                offsetTargetId = decOrig.id,
+                offsetKind = OffsetKind.REFUND,
+                paymentAccountId = 7L,
+                platformId = 8L,
+                personId = 9L,
+                ledgerIds = listOf(1L, 2L)
+            )
+            // 5. 收入与活动子单干扰项
+            gw.seedTransaction(
+                stableId = "dec-income",
+                amountCents = 50_000L,
+                categoryId = catIncome.id,
+                merchant = "公司发薪",
+                occurredAtMillis = 1_766_650_000_000L,
+                rootType = RootType.INCOME,
+                paymentAccountId = 7L,
+                ledgerIds = listOf(1L)
+            )
+            gw.seedTransaction(
+                stableId = "dec-event-child",
+                amountCents = 6_000L,
+                categoryId = catDining.id,
+                merchant = "星巴克团建",
+                occurredAtMillis = 1_766_700_000_000L,
+                eventId = 42L,
+                paymentAccountId = 7L,
+                ledgerIds = listOf(1L)
+            )
+            return novOrig to decOrig
+        }
+
+        val (gwBaseline, execBaseline) = createEnv()
+        seedRichDataset(gwBaseline)
+
+        val (gwSql, execSql) = createEnv()
+        gwSql.emulateRoomSqlFilter = true
+        val (_, decOrigSql) = seedRichDataset(gwSql)
+
+        // 先验证无日期查账走活跃路径而非 getAllTransactionsIncludingDeleted
+        val datelessDefault = execBaseline.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-dateless-default",
+                filter = LedgerQueryFilter(merchantKeyword = "星巴克"),
+                mode = LedgerQueryMode.CANDIDATE_ROWS
+            )
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, datelessDefault.status)
+        assertEquals(0, gwBaseline.fullScanCalls)
+        assertEquals(1, gwBaseline.activeQueryCalls)
+        val defaultRows = (datelessDefault.queryPayload as LedgerQueryPayload.Candidates).rows
+        assertFalse(defaultRows.any { it.stableId == "trash-starbucks" })
+
+        val decStart = 1_766_000_000_000L
+        val decEnd = 1_767_500_000_000L
+        val filters = listOf(
+            "dateless-all" to LedgerQueryFilter(),
+            "dateless-merchant-starbucks" to LedgerQueryFilter(merchantKeyword = "星巴克"),
+            "dec-window-account-7" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, paymentAccountId = 7L),
+            "dec-window-account-11-must-not-match-null-parent" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, paymentAccountId = 11L),
+            "dec-window-platform-8-no-offsets" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, platformId = 8L, includeOffsets = false),
+            "dec-window-person-9" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, personId = 9L),
+            "dec-window-ledger-2" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, ledgerId = 2L),
+            "dec-window-category-include" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, categoryIds = setOf(catDining.id)),
+            "dec-window-category-exclude" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, categoryIds = setOf(catDining.id), excludeCategories = true),
+            "dec-window-min-max-original" to LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, minOriginalCents = 10_000L, maxOriginalCents = 15_000L),
+            "half-bound-start-only" to LedgerQueryFilter(startMillis = decStart, rootKind = LedgerRootKind.EXPENSE),
+            "half-bound-end-only" to LedgerQueryFilter(endMillis = decEnd, rootKind = LedgerRootKind.EXPENSE),
+            "include-event-children" to LedgerQueryFilter(includeEventChildren = true, merchantKeyword = "星巴克"),
+            "empty-category-include" to LedgerQueryFilter(categoryIds = emptySet(), excludeCategories = false),
+            "empty-category-exclude" to LedgerQueryFilter(categoryIds = emptySet(), excludeCategories = true)
+        )
+
+        for ((label, filter) in filters) {
+            for (mode in listOf(LedgerQueryMode.AGGREGATE_ONLY, LedgerQueryMode.CANDIDATE_ROWS)) {
+                val baseRes = execBaseline.execute(session, QueryLedgerCommand("base-$label-$mode", filter, mode))
+                val sqlRes = execSql.execute(session, QueryLedgerCommand("sql-$label-$mode", filter, mode))
+                assertEquals("status mismatch for $label/$mode", baseRes.status, sqlRes.status)
+                assertEquals("payload mismatch for $label/$mode", baseRes.queryPayload, sqlRes.queryPayload)
+            }
+        }
+        assertEquals(0, gwSql.fullScanCalls)
+        assertTrue(gwSql.filteredQueryCalls >= filters.size * 2)
+
+        // 明确校验关键业务语义：
+        // 1) 12 月窗口按账户 7 查账应命中 11 月原支出产生的 12 月跨月退款，且在 includeOffsets=false 时聚合净额正确扣减该退款
+        val decAcc7Agg = execSql.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-verify-dec-acc7-agg",
+                filter = LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, paymentAccountId = 7L, includeOffsets = false),
+                mode = LedgerQueryMode.AGGREGATE_ONLY
+            )
+        ).queryPayload as LedgerQueryPayload.Aggregate
+        // 12月账户7有效支出：decOrig(9000) - dec-refund-for-nov(3000) = 6000
+        assertEquals(6_000L, decAcc7Agg.netAmountCents)
+        assertEquals(1, decAcc7Agg.matchedOffsetCount)
+
+        // 2) 12 月窗口按账户 11 查账不得误命中原支出账户为空或为 7 的冲减单
+        val decAcc11Rows = (execSql.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-verify-dec-acc11",
+                filter = LedgerQueryFilter(startMillis = decStart, endMillis = decEnd, paymentAccountId = 11L),
+                mode = LedgerQueryMode.CANDIDATE_ROWS
+            )
+        ).queryPayload as LedgerQueryPayload.Candidates).rows
+        assertTrue(decAcc11Rows.isEmpty())
+
+        // 3) 仅传 endMillis 半开边界查到 12 月原支出时，仍补齐 1 月跨月退款的 rowDigest，后续修改可零冲突提交
+        val endOnlyRows = (execSql.execute(
+            session,
+            QueryLedgerCommand(
+                operationId = "op-verify-end-only",
+                filter = LedgerQueryFilter(endMillis = decEnd, merchantKeyword = "星巴克", categoryIds = setOf(catCoffee.id)),
+                mode = LedgerQueryMode.CANDIDATE_ROWS
+            )
+        ).queryPayload as LedgerQueryPayload.Candidates).rows
+        val decRow = endOnlyRows.single { it.stableId == decOrigSql.stableId }
+        assertEquals(1, decRow.linkedOffsetCount)
+
+        val editRes = execSql.execute(
+            session,
+            BulkEditCommand(
+                operationId = "op-edit-half-bound",
+                target = BulkTarget.ExactRows(listOf(RowTarget(decRow.stableId, decRow.rowDigest))),
+                patch = TransactionPatch(note = FieldUpdate.Set("半开时间窗回写"))
+            )
+        )
+        assertEquals(LedgerToolStatus.SUCCEEDED, editRes.status)
+        assertEquals("半开时间窗回写", gwSql.transactions[decOrigSql.id]!!.note)
     }
 }

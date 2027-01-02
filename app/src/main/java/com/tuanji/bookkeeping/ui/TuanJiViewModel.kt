@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -129,13 +130,16 @@ class TuanJiViewModel(application: Application) : AndroidViewModel(application) 
         val controls = combine(
             backup.safetySnapshotCount, sessions.pendingAiSendPreview, sessions.restoredAiInputText,
             sessions.localLedgerHarnessEnabled, sessions.pendingHarnessConfirmation, ::SessionControls
-        )
+        ).distinctUntilChanged()
+        val connections = combine(
+            NotificationCaptureService.connection, AccessibilityBookkeepingService.connection, ::Pair
+        ).distinctUntilChanged()
         val captureStatus = combine(
             review.drafts, capture.captureSettingsStore.settings,
             capture.listenerAuthorizedState, capture.accessibilityAuthorizedState,
-            combine(NotificationCaptureService.connection, AccessibilityBookkeepingService.connection, ::Pair),
+            connections,
             ::CaptureStatus
-        )
+        ).distinctUntilChanged()
         return ledgerUiState(
             repo, themePrefs.userPrefs, appLockStore::hasPin,
             sessions.activeSessionId, controls, captureStatus, databaseEncryptedState

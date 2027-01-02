@@ -99,7 +99,10 @@ data class PaymentAccountEntity(
         Index("eventId"),
         Index("eventItemId"),
         Index("eventPaymentId"),
-        Index(value = ["sourceDraftId"], unique = true)
+        Index(value = ["sourceDraftId"], unique = true),
+        Index("stableId"),
+        Index(value = ["deletedAtMillis", "occurredAtMillis", "id"]),
+        Index(value = ["rootType", "amountCents", "paymentTimeMillis"])
     ]
 )
 data class TransactionEntity(
@@ -287,7 +290,11 @@ data class AiChatSessionEntity(
 
 @Entity(
     tableName = "ai_chat_messages",
-    indices = [Index("createdAtMillis"), Index("sessionId")]
+    indices = [
+        Index("createdAtMillis"),
+        Index("sessionId"),
+        Index(value = ["sessionId", "createdAtMillis", "id"])
+    ]
 )
 data class AiChatMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

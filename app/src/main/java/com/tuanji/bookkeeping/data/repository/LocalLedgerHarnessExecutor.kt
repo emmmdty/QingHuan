@@ -74,7 +74,6 @@ import com.tuanji.bookkeeping.domain.toDirectionOrNull
 import com.tuanji.bookkeeping.domain.toDraftOffsetKind
 import com.tuanji.bookkeeping.domain.toDraftRootType
 import com.tuanji.bookkeeping.runCatchingCancellable
-import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -104,11 +103,25 @@ internal interface LedgerHarnessGateway {
     suspend fun getAllCategories(): List<CategoryEntity>
     suspend fun getAllLedgers(): List<LedgerEntity>
     suspend fun getAllTransactionsIncludingDeleted(): List<TransactionWithDetails>
+    /** 仅查询未删除的活跃流水，默认回退至过滤全量接口以兼容已有内存测试网关。 */
+    suspend fun getAllActiveTransactionsWithDetails(): List<TransactionWithDetails> =
+        getAllTransactionsIncludingDeleted().filter { it.transaction.deletedAtMillis == null }
     /** 时间窗查询下推：优先走 SQL 范围索引，默认回退至内存筛选以兼容已有单测网关。 */
     suspend fun getTransactionsInRange(startMillis: Long, endMillis: Long): List<TransactionWithDetails> =
-        getAllTransactionsIncludingDeleted().filter {
+        getAllActiveTransactionsWithDetails().filter {
             it.transaction.deletedAtMillis == null &&
                 it.transaction.occurredAtMillis in startMillis..endMillis
+        }
+    /**
+     * 活跃账单多条件预筛选下推：
+     * - 生产 Room 网关覆写为单条 SQL 查询（始终排除回收站，并保留冲减沿用原支出属性语义）；
+     * - 默认实现保持对既有内存单测网关的兼容：起止时间齐全时走 [getTransactionsInRange]，否则走 [getAllActiveTransactionsWithDetails]。
+     */
+    suspend fun getActiveTransactionsFiltered(filter: LedgerQueryFilter): List<TransactionWithDetails> =
+        if (filter.startMillis != null && filter.endMillis != null) {
+            getTransactionsInRange(filter.startMillis!!, filter.endMillis!!)
+        } else {
+            getAllActiveTransactionsWithDetails()
         }
     suspend fun getTransactionWithDetailsByStableId(stableId: String): TransactionWithDetails?
     suspend fun getTransactionWithDetailsById(id: Long): TransactionWithDetails?
@@ -174,11 +187,45 @@ internal class RoomLedgerHarnessGateway(
     override suspend fun getAllTransactionsIncludingDeleted(): List<TransactionWithDetails> =
         db.transactionDao().getAllIncludingDeletedWithDetails()
 
+    override suspend fun getAllActiveTransactionsWithDetails(): List<TransactionWithDetails> =
+        db.transactionDao().getAllWithDetails()
+
     override suspend fun getTransactionsInRange(
         startMillis: Long,
         endMillis: Long
     ): List<TransactionWithDetails> =
-        db.transactionDao().observeWithDetailsInRange(startMillis, endMillis).first()
+        db.transactionDao().getWithDetailsInRange(startMillis, endMillis)
+
+    override suspend fun getActiveTransactionsFiltered(
+        filter: LedgerQueryFilter
+    ): List<TransactionWithDetails> {
+        val catIds = filter.categoryIds
+        if (catIds != null && catIds.isEmpty() && !filter.excludeCategories) {
+            return emptyList()
+        }
+        val (categoryFilterMode, sqlCategoryIds) = when {
+            catIds == null || catIds.isEmpty() || catIds.size > MAX_SQL_IN_CLAUSE_SIZE ->
+                0 to DUMMY_CATEGORY_IDS
+            filter.excludeCategories ->
+                2 to catIds.toList()
+            else ->
+                1 to catIds.toList()
+        }
+        return db.transactionDao().getActiveTransactionsFiltered(
+            startMillis = filter.startMillis ?: Long.MIN_VALUE,
+            endMillis = filter.endMillis ?: Long.MAX_VALUE,
+            includeEventChildren = filter.includeEventChildren,
+            rootType = filter.rootKind?.name,
+            categoryFilterMode = categoryFilterMode,
+            categoryIds = sqlCategoryIds,
+            ledgerId = filter.ledgerId,
+            paymentAccountId = filter.paymentAccountId,
+            platformId = filter.platformId,
+            personId = filter.personId,
+            minOriginalCents = filter.minOriginalCents,
+            maxOriginalCents = filter.maxOriginalCents
+        )
+    }
 
     override suspend fun getTransactionWithDetailsByStableId(stableId: String): TransactionWithDetails? {
         val tx = db.transactionDao().getByStableId(stableId) ?: return null
@@ -270,6 +317,11 @@ internal class RoomLedgerHarnessGateway(
 
     override suspend fun deleteStaleAttachmentFiles(paths: List<String>) {
         attachmentCleaner(paths)
+    }
+
+    private companion object {
+        const val MAX_SQL_IN_CLAUSE_SIZE = 500
+        val DUMMY_CATEGORY_IDS = listOf(0L)
     }
 }
 
@@ -396,22 +448,17 @@ internal class LocalLedgerHarnessExecutor(
     ): LedgerToolResult {
         val categories = gateway.getAllCategories().associateBy { it.id }
         val filter = command.filter
-        val usedRangeQuery = filter.startMillis != null && filter.endMillis != null
-        val allRows = if (usedRangeQuery) {
-            gateway.getTransactionsInRange(filter.startMillis!!, filter.endMillis!!)
-        } else {
-            gateway.getAllTransactionsIncludingDeleted()
-        }
-        val activeRows = allRows.filter { it.transaction.deletedAtMillis == null }
-        val byId = allRows.associateByTo(mutableMapOf()) { it.transaction.id }
-        if (usedRangeQuery) {
-            val missingTargetIds = activeRows
-                .mapNotNull { it.transaction.offsetTargetId }
-                .filter { it !in byId }
-                .distinct()
-            for (targetId in missingTargetIds) {
-                gateway.getTransactionWithDetailsById(targetId)?.let { byId[targetId] = it }
-            }
+        val hasDateBound = filter.startMillis != null || filter.endMillis != null
+        val loadedRows = gateway.getActiveTransactionsFiltered(filter)
+        val activeRows = loadedRows.filter { it.transaction.deletedAtMillis == null }
+        val byId = loadedRows.associateByTo(mutableMapOf()) { it.transaction.id }
+        // 冲减单若命中查询窗/筛选条件但其原支出落在窗外，必须回补原支出到 byId，保证 matchesFilter 与 rowDigest 语义一致
+        val missingTargetIds = activeRows
+            .mapNotNull { it.transaction.offsetTargetId }
+            .filter { it !in byId }
+            .distinct()
+        for (targetId in missingTargetIds) {
+            gateway.getTransactionWithDetailsById(targetId)?.let { byId[targetId] = it }
         }
         val activeOffsetsByTarget = activeRows
             .filter { it.transaction.offsetTargetId != null }
@@ -450,8 +497,8 @@ internal class LocalLedgerHarnessExecutor(
             else -> command.mode
         }
 
-        // 时间窗下推查询需要输出 rowDigest 时，补齐窗外有效冲减以保证与 computeSingleDigest 摘要一致
-        if (usedRangeQuery && (resolvedMode == LedgerQueryMode.CANDIDATE_ROWS || resolvedMode == LedgerQueryMode.SNAPSHOT_SUMMARY)) {
+        // 带时间边界的下推查询需要输出 rowDigest 时，补齐窗外有效冲减以保证与 computeSingleDigest 摘要一致
+        if (hasDateBound && (resolvedMode == LedgerQueryMode.CANDIDATE_ROWS || resolvedMode == LedgerQueryMode.SNAPSHOT_SUMMARY)) {
             for (orig in originals) {
                 val fullOffsets = gateway.getActiveOffsetsForTarget(orig.transaction.id)
                 if (fullOffsets.isNotEmpty()) {
