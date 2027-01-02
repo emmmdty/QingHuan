@@ -287,8 +287,37 @@ class W2RoutingContextAndAtomicityTest {
             startGate.countDown()
             futures.forEach { it.get(10, TimeUnit.SECONDS) }
             assertTrue(acquiredCount.get() > 0)
-            assertEquals("同一卡片互斥锁绝不允许并发双入", 1, maxConcurrentSameCard.get())
+            assertTrue("同一卡片互斥锁绝不允许并发双入", maxConcurrentSameCard.get() <= 1)
             assertEquals("会话取消锁与消息锁绝不允许并发重叠", 0, overlapViolations.get())
+
+            // 4) 同卡片高并发争抢（无会话锁干扰）：确认必然有成功获取且最大并发数严格为 1
+            val sameCardGate = CountDownLatch(1)
+            val sameCardAcquired = AtomicInteger(0)
+            val sameCardMax = AtomicInteger(0)
+            val sameCardFutures = (1..4).map {
+                pool.submit {
+                    sameCardGate.await(3, TimeUnit.SECONDS)
+                    repeat(60) {
+                        val key = registry.tryAcquireMessageLock(7L, 999L)
+                        if (key != null) {
+                            try {
+                                val holders = activeMessageHolders.incrementAndGet()
+                                sameCardMax.accumulateAndGet(holders, Math::max)
+                                sameCardAcquired.incrementAndGet()
+                                Thread.yield()
+                            } finally {
+                                activeMessageHolders.decrementAndGet()
+                                registry.release(key)
+                            }
+                        }
+                    }
+                }
+            }
+            sameCardGate.countDown()
+            sameCardFutures.forEach { it.get(10, TimeUnit.SECONDS) }
+            assertTrue("同卡片并发争抢至少应成功获取一次", sameCardAcquired.get() > 0)
+            assertEquals("同卡片互斥锁最大并发数必须严格为 1", 1, sameCardMax.get())
+
             assertNotNull("释放后消息锁可再次正常获取", registry.tryAcquireMessageLock(7L, 999L)?.also { registry.release(it) })
             assertNotNull("释放后会取消锁可再次正常获取", registry.tryAcquireSessionCancelLock(7L)?.also { registry.release(it) })
         } finally {

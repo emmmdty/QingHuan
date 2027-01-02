@@ -338,7 +338,11 @@ class AiChatTaskManagerTest {
         )
         assertTrue(bgDone.await())
         val bgDeadline = System.currentTimeMillis() + 3_000L
-        while (AiChatTaskManager.activeTaskForSession(808L) != null && System.currentTimeMillis() < bgDeadline) {
+        while (
+            (AiChatTaskManager.activeTaskForSession(808L) != null ||
+                808L !in AiChatTaskManager.unreadCompletedSessions.value) &&
+            System.currentTimeMillis() < bgDeadline
+        ) {
             Thread.sleep(15)
         }
         assertNull(AiChatTaskManager.activeTaskForSession(808L))
