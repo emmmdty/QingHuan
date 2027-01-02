@@ -28,12 +28,15 @@ class AiChatBackgroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning.set(true)
+        startForegroundSafely()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // 以 startForegroundService 拉起后必须立刻进入前台，防止 5 秒超时异常。
-        startForegroundSafely()
-        if (intent?.action == ACTION_STOP || !AiChatTaskManager.hasActiveTasks() || AiChatTaskManager.isAppInForeground()) {
+        if (!foregroundStarted.get()) {
+            startForegroundSafely()
+        }
+        if (!foregroundStarted.get() || intent?.action == ACTION_STOP || !AiChatTaskManager.hasActiveTasks() || AiChatTaskManager.isAppInForeground()) {
             stopSelfSafely()
             return START_NOT_STICKY
         }
@@ -41,6 +44,7 @@ class AiChatBackgroundService : Service() {
     }
 
     override fun onDestroy() {
+        foregroundStarted.set(false)
         isRunning.set(false)
         super.onDestroy()
     }
@@ -57,6 +61,7 @@ class AiChatBackgroundService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            foregroundStarted.set(true)
         } catch (_: Throwable) {
             // 系统限制前台服务或通知构建异常时降级为协程续跑，不崩溃
         }
@@ -76,6 +81,7 @@ class AiChatBackgroundService : Service() {
         private const val NOTIFICATION_ID = 41_990
         private const val ACTION_STOP = "com.tuanji.bookkeeping.action.STOP_AI_BG"
         private val isRunning = AtomicBoolean(false)
+        private val foregroundStarted = AtomicBoolean(false)
 
         fun start(context: Context) {
             if (!AiChatTaskManager.hasActiveTasks() || AiChatTaskManager.isAppInForeground()) return
@@ -88,7 +94,7 @@ class AiChatBackgroundService : Service() {
         }
 
         fun updateNotification(context: Context) {
-            if (!isRunning.get()) return
+            if (!isRunning.get() || !foregroundStarted.get()) return
             try {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.notify(NOTIFICATION_ID, buildNotification(context, AiChatTaskManager.activeBackgroundSummary()))
@@ -98,7 +104,9 @@ class AiChatBackgroundService : Service() {
         }
 
         fun stop(context: Context) {
-            if (!isRunning.get()) return
+            // 若 startForegroundService 刚发出但尚未完成 startForeground，不提前 stopService，
+            // 避免触发 ForegroundServiceDidNotStartInTimeException，交由 onStartCommand 自行 stopSelfSafely。
+            if (!isRunning.get() || !foregroundStarted.get()) return
             try {
                 context.applicationContext.stopService(
                     Intent(context.applicationContext, AiChatBackgroundService::class.java)

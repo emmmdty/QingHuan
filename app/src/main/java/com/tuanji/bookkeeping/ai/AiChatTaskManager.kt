@@ -300,9 +300,9 @@ object AiChatTaskManager {
         }
         jobsByTaskId[taskId] = job
         job.start()
-        if (!isForeground.get()) {
-            appContext?.let { AiChatBackgroundService.start(it) }
-        }
+        // Android 12–17 禁止在已退后台后调用 startForegroundService()；
+        // 保活前台服务仅在 onAppPausedWithBackgroundRisk() 的合法退后台窗口内拉起，
+        // 已在后台启动的新任务直接以应用级协程运行。
         return true
     }
 

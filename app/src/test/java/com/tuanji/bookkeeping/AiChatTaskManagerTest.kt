@@ -29,6 +29,7 @@ class AiChatTaskManagerTest {
     @Before
     fun setUp() {
         AiChatTaskManager.taskDispatcher = Dispatchers.Default
+        AiChatTaskManager.onAppResumed()
         AiChatTaskManager.cancelAllTasks()
         AiChatTaskManager.clearAllUnreadAndNotifications()
     }
@@ -37,6 +38,7 @@ class AiChatTaskManagerTest {
     fun tearDown() {
         AiChatTaskManager.cancelAllTasks()
         AiChatTaskManager.clearAllUnreadAndNotifications()
+        AiChatTaskManager.onAppResumed()
         AiChatTaskManager.taskDispatcher = Dispatchers.Default
     }
 
@@ -318,5 +320,62 @@ class AiChatTaskManagerTest {
 
         val sequential = (1L..10_000L).map { AiChatTaskManager.doneNotificationTag(it) }.toSet()
         assertEquals(10_000, sequential.size)
+    }
+
+    @Test
+    fun backgroundTaskLaunchDoesNotThrowAndForegroundPauseResumeLifecycleWorks() = runBlocking {
+        assertTrue(AiChatTaskManager.isAppInForeground())
+
+        // 退后台后再启动新任务：不得非法拉起 FGS 或抛异常，协程照常完成并标记未读
+        AiChatTaskManager.onAppPausedWithBackgroundRisk()
+        assertFalse(AiChatTaskManager.isAppInForeground())
+        val bgDone = CompletableDeferred<Boolean>()
+        assertTrue(
+            AiChatTaskManager.launchTask(initialSessionId = 808L, canStop = true) {
+                bgDone.complete(true)
+                TaskCompletionNotice("后台完成", "后台任务正常结束")
+            }
+        )
+        assertTrue(bgDone.await())
+        val bgDeadline = System.currentTimeMillis() + 3_000L
+        while (AiChatTaskManager.activeTaskForSession(808L) != null && System.currentTimeMillis() < bgDeadline) {
+            Thread.sleep(15)
+        }
+        assertNull(AiChatTaskManager.activeTaskForSession(808L))
+        assertTrue(808L in AiChatTaskManager.unreadCompletedSessions.value)
+
+        // 回到前台后启动活跃任务 -> 暂停退后台 -> 恢复回前台 -> 正常完成
+        AiChatTaskManager.onAppResumed()
+        assertTrue(AiChatTaskManager.isAppInForeground())
+        val fgStarted = CompletableDeferred<Unit>()
+        val fgRelease = CompletableDeferred<Unit>()
+        val fgCompleted = CompletableDeferred<Boolean>()
+        assertTrue(
+            AiChatTaskManager.launchTask(initialSessionId = 809L, canStop = true) {
+                fgStarted.complete(Unit)
+                fgRelease.await()
+                fgCompleted.complete(true)
+                TaskCompletionNotice("前台完成", "前台任务正常结束")
+            }
+        )
+        fgStarted.await()
+        assertNotNull(AiChatTaskManager.activeTaskForSession(809L))
+
+        AiChatTaskManager.onAppPausedWithBackgroundRisk()
+        assertFalse(AiChatTaskManager.isAppInForeground())
+        assertTrue(AiChatTaskManager.hasActiveTasks())
+
+        AiChatTaskManager.onAppResumed()
+        assertTrue(AiChatTaskManager.isAppInForeground())
+        assertTrue(AiChatTaskManager.hasActiveTasks())
+
+        fgRelease.complete(Unit)
+        assertTrue(fgCompleted.await())
+        val fgDeadline = System.currentTimeMillis() + 3_000L
+        while (AiChatTaskManager.hasActiveTasks() && System.currentTimeMillis() < fgDeadline) {
+            Thread.sleep(15)
+        }
+        assertFalse(AiChatTaskManager.hasActiveTasks())
+        assertFalse(809L in AiChatTaskManager.unreadCompletedSessions.value)
     }
 }

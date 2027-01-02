@@ -1522,6 +1522,273 @@ class AiLedgerHarnessEndToEndTest {
         assertTrue(restoreOutcome.message.content.contains("恢复"))
     }
 
+    @Test
+    fun answeredWithoutToolsBroadReviewReturnsModelReplyWithSingleHttpCall() = runBlocking {
+        val gateway = newGateway(LedgerAuthorizationGrant("grant-broad-review", nowMillis))
+        gateway.seedTransaction("rev-1", 3200, catDining.id, "星巴克", dateMillis(LocalDate.of(2026, 12, 20)))
+        val port = portFor(gateway)
+        val httpCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                socket.use { s ->
+                    val input = s.getInputStream()
+                    var contentLength = 0
+                    while (true) {
+                        val line = readHttpLine(input) ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                            contentLength = line.substringAfter(':').trim().toIntOrNull() ?: 0
+                        }
+                    }
+                    val body = ByteArray(contentLength)
+                    var read = 0
+                    while (read < contentLength) {
+                        val n = input.read(body, read, contentLength - read)
+                        if (n <= 0) break
+                        read += n
+                    }
+                    httpCalls.incrementAndGet()
+                    val chunk = kotlinx.serialization.json.JsonPrimitive("""{"type":"final","reply":"本月正常"}""")
+                    val sse = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n" +
+                        "data: {\"choices\":[{\"delta\":{\"content\":$chunk}}]}\n\n" +
+                        "data: [DONE]\n\n"
+                    s.getOutputStream().write(sse.toByteArray(Charsets.UTF_8))
+                    s.getOutputStream().flush()
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val provider = AiProviderEntity(
+                id = 101L,
+                name = "LoopbackReview",
+                category = AiProviderCategory.CUSTOM,
+                protocol = AiProtocol.OPENAI_COMPATIBLE,
+                baseUrl = "http://127.0.0.1:${server.localPort}/v1",
+                apiKey = "sk-loopback-review",
+                modelId = "mock-review",
+                isActive = true
+            )
+            val prompt = "帮我复盘本月收支"
+            val local = com.tuanji.bookkeeping.ai.LocalConversation.handle(
+                text = prompt,
+                categories = categories,
+                ledgers = listOf(defaultLedger),
+                people = emptyList(),
+                platforms = emptyList(),
+                accounts = emptyList(),
+                today = "2026-12-29",
+                referenceTimeMillis = nowMillis,
+                zoneId = zone.id
+            )
+            val query = local.query ?: com.tuanji.bookkeeping.engine.bookkeeping.DialogueEngine.resolveQuery(
+                input = com.tuanji.bookkeeping.engine.bookkeeping.DialogueInput(
+                    text = prompt,
+                    referenceDate = LocalDate.of(2026, 12, 29),
+                    referenceTimeMillis = nowMillis,
+                    zoneId = zone.id
+                ),
+                catalog = com.tuanji.bookkeeping.ai.LocalConversation.buildCatalog(
+                    categories, listOf(defaultLedger), emptyList(), emptyList(), emptyList()
+                )
+            ).query!!
+
+            val harnessReply = AiLedgerHarnessBridge.handleOnlineQueryWithPortOrNull(
+                userText = prompt,
+                port = port,
+                categories = categories,
+                nowMillis = nowMillis,
+                zoneId = zone.id,
+                chatSessionId = 21L,
+                onlineProvider = provider,
+                allowNetwork = true,
+                llmCaller = { p, sys, usr, hist ->
+                    LlmHttpClient.chatCompletionStreaming(
+                        provider = p,
+                        systemPrompt = sys,
+                        userText = usr,
+                        history = hist,
+                        allowLocalCleartext = true
+                    ) {}
+                }
+            )
+            assertNotNull(harnessReply)
+            assertTrue(harnessReply!!.answeredWithoutTools)
+
+            var fallbackCalled = false
+            val turn = com.tuanji.bookkeeping.ai.AiBookkeepingAgent.resolveOnlineQueryTurn(
+                userText = prompt,
+                query = query,
+                conversationState = local.outcome.state,
+                harnessReply = harnessReply,
+                hasOnlineProvider = true,
+                defaultLocalOnly = false
+            ) { _, _ ->
+                fallbackCalled = true
+                error("泛化复盘已有模型回复时不应再降级或发二次请求")
+            }
+
+            assertEquals("仅应发起 1 次在线 HTTP 请求", 1, httpCalls.get())
+            assertFalse(fallbackCalled)
+            assertEquals("本月正常", turn.message.content)
+        } finally {
+            server.close()
+            serverThread.interrupt()
+        }
+    }
+
+    @Test
+    fun answeredWithoutToolsFocusedQueryFallsBackLocallyWithSingleHttpCall() = runBlocking {
+        val gateway = newGateway(LedgerAuthorizationGrant("grant-focused-fallback", nowMillis))
+        val autoDlTx = gateway.seedTransaction(
+            "autodl-1",
+            10_000,
+            catDining.id,
+            "中科视拓",
+            dateMillis(LocalDate.of(2026, 4, 1)),
+            note = "AutoDL服务器租赁"
+        )
+        val port = portFor(gateway)
+        val httpCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                socket.use { s ->
+                    val input = s.getInputStream()
+                    var contentLength = 0
+                    while (true) {
+                        val line = readHttpLine(input) ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                            contentLength = line.substringAfter(':').trim().toIntOrNull() ?: 0
+                        }
+                    }
+                    val body = ByteArray(contentLength)
+                    var read = 0
+                    while (read < contentLength) {
+                        val n = input.read(body, read, contentLength - read)
+                        if (n <= 0) break
+                        read += n
+                    }
+                    httpCalls.incrementAndGet()
+                    val chunk = kotlinx.serialization.json.JsonPrimitive("""{"type":"final","reply":"请到账本中查看历史支出"}""")
+                    val sse = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n" +
+                        "data: {\"choices\":[{\"delta\":{\"content\":$chunk}}]}\n\n" +
+                        "data: [DONE]\n\n"
+                    s.getOutputStream().write(sse.toByteArray(Charsets.UTF_8))
+                    s.getOutputStream().flush()
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val provider = AiProviderEntity(
+                id = 102L,
+                name = "LoopbackFocused",
+                category = AiProviderCategory.CUSTOM,
+                protocol = AiProtocol.OPENAI_COMPATIBLE,
+                baseUrl = "http://127.0.0.1:${server.localPort}/v1",
+                apiKey = "sk-loopback-focused",
+                modelId = "mock-focused",
+                isActive = true
+            )
+            val prompt = "找一下 AutoDL 的历史订单"
+            val local = com.tuanji.bookkeeping.ai.LocalConversation.handle(
+                text = prompt,
+                categories = categories,
+                ledgers = listOf(defaultLedger),
+                people = emptyList(),
+                platforms = emptyList(),
+                accounts = emptyList(),
+                today = "2026-12-29",
+                referenceTimeMillis = nowMillis,
+                zoneId = zone.id
+            )
+            val query = local.query ?: com.tuanji.bookkeeping.engine.bookkeeping.DialogueEngine.resolveQuery(
+                input = com.tuanji.bookkeeping.engine.bookkeeping.DialogueInput(
+                    text = prompt,
+                    referenceDate = LocalDate.of(2026, 12, 29),
+                    referenceTimeMillis = nowMillis,
+                    zoneId = zone.id
+                ),
+                catalog = com.tuanji.bookkeeping.ai.LocalConversation.buildCatalog(
+                    categories, listOf(defaultLedger), emptyList(), emptyList(), emptyList()
+                )
+            ).query!!
+
+            val harnessReply = AiLedgerHarnessBridge.handleOnlineQueryWithPortOrNull(
+                userText = prompt,
+                port = port,
+                categories = categories,
+                nowMillis = nowMillis,
+                zoneId = zone.id,
+                chatSessionId = 22L,
+                onlineProvider = provider,
+                allowNetwork = true,
+                llmCaller = { p, sys, usr, hist ->
+                    LlmHttpClient.chatCompletionStreaming(
+                        provider = p,
+                        systemPrompt = sys,
+                        userText = usr,
+                        history = hist,
+                        allowLocalCleartext = true
+                    ) {}
+                }
+            )
+            assertNotNull(harnessReply)
+            assertTrue(harnessReply!!.answeredWithoutTools)
+
+            var fallbackCalled = false
+            var fallbackUsedOnlineProvider = true
+            var fallbackLocalOnly = false
+            val turn = com.tuanji.bookkeeping.ai.AiBookkeepingAgent.resolveOnlineQueryTurn(
+                userText = prompt,
+                query = query,
+                conversationState = local.outcome.state,
+                harnessReply = harnessReply,
+                hasOnlineProvider = true,
+                defaultLocalOnly = false
+            ) { useOnlineProvider, localOnly ->
+                fallbackCalled = true
+                fallbackUsedOnlineProvider = useOnlineProvider
+                fallbackLocalOnly = localOnly
+                val lookup = com.tuanji.bookkeeping.ai.BillLookup.create(query, categories, nowMillis)
+                val report = lookup.report(query.title, listOf(autoDlTx), null)
+                AiChatMessageEntity(
+                    role = ChatRole.ASSISTANT,
+                    content = "已按记录查询",
+                    payloadType = ChatPayloadType.ANALYSIS_REPORT,
+                    payloadJson = com.tuanji.bookkeeping.domain.chatPayloadJson.encodeToString(
+                        com.tuanji.bookkeeping.ai.AiAnalysisPayload.serializer(),
+                        report
+                    )
+                )
+            }
+
+            assertEquals("聚焦查账降级时也仅应发起 1 次在线 HTTP 请求", 1, httpCalls.get())
+            assertTrue("聚焦查账未调工具时必须降级为本机确定性查询", fallbackCalled)
+            assertFalse("降级查询绝不能再次传入 onlineProvider", fallbackUsedOnlineProvider)
+            assertTrue("降级查询必须强制 localOnly = true", fallbackLocalOnly)
+            assertEquals(ChatPayloadType.ANALYSIS_REPORT, turn.message.payloadType)
+            assertEquals("已按记录查询", turn.message.content)
+
+            // 同时验证 needsClarification 分支在模型已返回有效文本时直接返回，不再二次请求
+            val clarificationTurn = com.tuanji.bookkeeping.ai.AiBookkeepingAgent.resolveOnlineClarificationTurn(
+                clarification = "请指定明确时间范围",
+                pendingQuery = null,
+                baseState = ConversationState(),
+                harnessReply = harnessReply
+            )
+            assertEquals("请到账本中查看历史支出", clarificationTurn.message.content)
+        } finally {
+            server.close()
+            serverThread.interrupt()
+        }
+    }
+
     private fun readHttpLine(input: java.io.InputStream): String? {
         val buf = ByteArrayOutputStream()
         while (true) {
