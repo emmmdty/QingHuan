@@ -134,7 +134,7 @@ internal object AiLedgerHarnessBridge {
     private val purgeTrashRegex = Regex("""清空回收站|彻底删除.{0,12}回收站|永久删除.{0,12}回收站|把回收站.{0,8}(清空|彻底删除|永久删除)""")
     private val bulkActionRegex = Regex("""批量(?:修改|改|整理|归类|调整|删|删除|移入回收站)""")
     private val baBulkEditRegex = Regex(
-        """把.{0,28}(?:全部|所有|那?[一二两三四五六七八九十\d]+[笔条次]|上周|本周|这周|上个月|上月|这个月|本月|今年|去年|前年|最近\d+[天周月]).{0,24}(?:改成|改为|改到|归类为|归到|调成|移入回收站|删掉|删除)"""
+        """把.{0,28}(?:全部|所有|那?[一二两三四五六七八九十\d]+[笔条次]|今天|昨天|前天|上周|本周|这周|上个月|上月|这个月|本月|今年|去年|前年|最近\d+[天周月]).{0,24}(?:改成|改为|改到|归类为|归到|调成|移入回收站|删掉|删除)"""
     )
     private val memoryKeywordRegex = Regex("""习惯|记忆|别名|偏好|词典|映射规则""")
     private val deleteTxRegex = Regex(
@@ -471,10 +471,41 @@ internal object AiLedgerHarnessBridge {
         pending: PendingHarnessCommand
     ): AiChatMessageEntity {
         if (pending.plan.isNotEmpty()) {
-            val results = runCatchingCancellable { port.executePlan(pending.session, pending.plan) }.getOrNull()
-            val summary = results?.joinToString("\n") { formatToolReply(it, "已完成", "未执行") }
-            return AiChatMessageEntity(sessionId = pending.chatSessionId, role = ChatRole.ASSISTANT,
-                content = summary ?: "操作计划执行失败，已取消整组更改，请核对后重试。")
+            val results = port.executePlan(pending.session, pending.plan)
+            val allUndoTokens = results.mapNotNull { it.undoToken?.takeIf(String::isNotBlank) }.distinct()
+            val allSucceeded = results.isNotEmpty() && results.all { it.status == LedgerToolStatus.SUCCEEDED }
+            val status = if (allSucceeded) {
+                LedgerToolStatus.SUCCEEDED.name
+            } else {
+                results.firstOrNull { it.status != LedgerToolStatus.SUCCEEDED }?.status?.name ?: "FAILED"
+            }
+            val affectedCount = results.sumOf { r ->
+                when {
+                    r.changes.isNotEmpty() -> r.changes.size
+                    r.status == LedgerToolStatus.SUCCEEDED -> 1
+                    else -> 0
+                }
+            }
+            val receipt = AiHarnessReceiptMeta(
+                operationId = results.firstOrNull()?.operationId ?: pending.command.operationId,
+                tool = if (results.size > 1) "PLAN" else results.firstOrNull()?.tool?.name ?: pending.command.tool.name,
+                status = status,
+                scopeLabel = pending.challenge.title,
+                affectedCount = affectedCount,
+                changes = results.flatMap { it.changes }.take(8).map { AiHarnessChangeItem(it.entityId, it.summary) },
+                conflicts = results.flatMap { it.conflicts }.take(8).map { AiHarnessConflictItem(it.entityId, it.reason) },
+                undoToken = allUndoTokens.lastOrNull(),
+                undoTokens = allUndoTokens
+            )
+            val summary = results.joinToString("\n") { formatToolReply(it, "已完成", "未执行") }
+                .ifBlank { "已完成多步操作。" }
+            return AiChatMessageEntity(
+                sessionId = pending.chatSessionId,
+                role = ChatRole.ASSISTANT,
+                content = summary,
+                payloadType = ChatPayloadType.TEXT,
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(harnessReceipt = receipt))
+            )
         }
         val confirmOpId = "op_confirm_${UUID.randomUUID()}"
         val confirmId = pending.challenge.confirmationId
@@ -497,6 +528,95 @@ internal object AiLedgerHarnessBridge {
             content = text,
             payloadType = ChatPayloadType.TEXT,
             payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(harnessReceipt = receipt))
+        )
+    }
+
+    internal data class HarnessUndoBatchOutcome(
+        val status: LedgerToolStatus,
+        val undoneTokens: List<String>,
+        val remainingTokens: List<String>,
+        val changesCount: Int,
+        val conflicts: List<com.tuanji.bookkeeping.domain.LedgerConflict>,
+        val canPartiallyUndo: Boolean,
+        val summary: String
+    ) {
+        val allSucceeded: Boolean get() = status == LedgerToolStatus.SUCCEEDED && remainingTokens.isEmpty()
+    }
+
+    /** 兼容单/多 undoToken 的撤销：多步计划按逆序逐个撤销，遇冲突保留未撤令牌以支持后续处理。 */
+    suspend fun executeUndoBatch(
+        repo: BookkeepingRepository,
+        chatSessionId: Long,
+        undoTokens: List<String>,
+        skipConflicts: Boolean
+    ): HarnessUndoBatchOutcome = executeUndoBatchWithPort(
+        port = repo.asHarnessPort(localInput = true),
+        chatSessionId = chatSessionId,
+        undoTokens = undoTokens,
+        skipConflicts = skipConflicts
+    )
+
+    internal suspend fun executeUndoBatchWithPort(
+        port: HarnessExecutionPort,
+        chatSessionId: Long,
+        undoTokens: List<String>,
+        skipConflicts: Boolean
+    ): HarnessUndoBatchOutcome {
+        val tokens = undoTokens.filter { it.isNotBlank() }.distinct()
+        if (tokens.isEmpty()) {
+            return HarnessUndoBatchOutcome(
+                status = LedgerToolStatus.REJECTED,
+                undoneTokens = emptyList(),
+                remainingTokens = emptyList(),
+                changesCount = 0,
+                conflicts = emptyList(),
+                canPartiallyUndo = false,
+                summary = "没有可撤销的操作记录"
+            )
+        }
+        if (tokens.size == 1) {
+            val single = executeUndoWithPort(port, chatSessionId, tokens.single(), skipConflicts)
+            val ok = single.status == LedgerToolStatus.SUCCEEDED
+            return HarnessUndoBatchOutcome(
+                status = single.status,
+                undoneTokens = if (ok) tokens else emptyList(),
+                remainingTokens = if (ok) emptyList() else tokens,
+                changesCount = single.changes.size,
+                conflicts = single.conflicts,
+                canPartiallyUndo = single.canPartiallyUndo,
+                summary = single.message ?: if (ok) "已撤销本次变更" else "撤销失败"
+            )
+        }
+        val undone = mutableListOf<String>()
+        var totalChanges = 0
+        val reversed = tokens.asReversed()
+        for ((idx, token) in reversed.withIndex()) {
+            val res = executeUndoWithPort(port, chatSessionId, token, skipConflicts)
+            if (res.status == LedgerToolStatus.SUCCEEDED) {
+                undone += token
+                totalChanges += res.changes.size
+            } else {
+                val remaining = reversed.drop(idx).asReversed()
+                val prefix = if (undone.isNotEmpty()) "已撤销 ${undone.size} 步，其余 ${remaining.size} 步未撤销：" else ""
+                return HarnessUndoBatchOutcome(
+                    status = res.status,
+                    undoneTokens = undone.toList(),
+                    remainingTokens = remaining,
+                    changesCount = totalChanges,
+                    conflicts = res.conflicts,
+                    canPartiallyUndo = res.canPartiallyUndo,
+                    summary = "$prefix${res.message ?: "撤销被拦截"}"
+                )
+            }
+        }
+        return HarnessUndoBatchOutcome(
+            status = LedgerToolStatus.SUCCEEDED,
+            undoneTokens = undone.toList(),
+            remainingTokens = emptyList(),
+            changesCount = totalChanges,
+            conflicts = emptyList(),
+            canPartiallyUndo = false,
+            summary = "已逆序撤销全部 ${undone.size} 步变更"
         )
     }
 
@@ -569,15 +689,18 @@ internal object AiLedgerHarnessBridge {
         var currentInput = userText
         val staged = mutableListOf<LedgerToolCommand>()
         var lastResult: LedgerToolResult? = null
+        var lastCommandWasReadOnly = false
+        var hasSuccessfulLocalWrite = false
         var lastLedgerQuery: LedgerQueryPayload? = null
         val appOnly = AiAppTool.page(userText) != null
         val mergeOnly = accountMergeRegex.containsMatchIn(userText)
         val snapshotOnly = AssetSnapshotTextParser.isRequest(userText)
         val requestedAction = spokenAction(userText)
-        val explicitWrite = !readOnly && requestsChange(userText)
+        val explicitWrite = !readOnly && requestsChange(userText, recentHistory)
         val multiAction = Regex("然后|再把|再将|并且|同时|顺便|接着|(?:再|并|以及|和|[，,；;、])(?:帮我)?(?:改|新建|建|更新|添加|删|移|清|恢复|撤销|设置|合并)").containsMatchIn(userText)
         var lastScope = ""
         var totalUsage: AiUsageMetrics? = null
+        val turnRunId = UUID.randomUUID().toString().replace("-", "").take(12)
 
         for (step in 1..MAX_ONLINE_TOOL_STEPS) {
             onProgress(
@@ -621,14 +744,19 @@ internal object AiLedgerHarnessBridge {
                     if (staged.isNotEmpty()) return finishWrites(staged, port, session, chatSessionId, totalUsage, lastScope, categories)
                     val receipt = lastResult?.let { toReceiptMeta(it, lastScope) }
                     if (lastResult == null && envelope.reply.isBlank()) return onlineFailure()
-                    if (appOnly || (explicitWrite && (lastResult == null || claimsWrite(envelope.reply)))) {
+                    if (appOnly || (explicitWrite && !hasSuccessfulLocalWrite && (lastResult == null || claimsWrite(envelope.reply)))) {
                         return buildErrorOutcome("尚未执行更改。请核对目标和操作后重试。", totalUsage)
                     }
                     // 所有写入均由本机产生回执。模型只能解释查询、提问或说明能力边界。
-                    if (claimsWrite(envelope.reply)) {
-                        return onlineFailure()
+                    if (!hasSuccessfulLocalWrite && claimsWrite(envelope.reply)) {
+                        return buildErrorOutcome("尚未执行更改。请核对目标和操作后重试。", totalUsage)
                     }
-                    val meta = AiTextMessagePayload(usage = totalUsage, harnessReceipt = receipt)
+                    val isOnlineReadOnly = lastResult != null && lastCommandWasReadOnly && !hasSuccessfulLocalWrite
+                    val meta = AiTextMessagePayload(
+                        usage = totalUsage,
+                        harnessReceipt = receipt,
+                        onlineReadOnly = isOnlineReadOnly
+                    )
                     return HarnessBridgeOutcome(
                         message = AiChatMessageEntity(
                             role = ChatRole.ASSISTANT,
@@ -652,7 +780,8 @@ internal object AiLedgerHarnessBridge {
                         return HarnessBridgeOutcome(reply)
                     }
                     if (appOnly) return buildErrorOutcome("设置请求没有执行，账本未更改。请核对目标后重试。", totalUsage)
-                    val command = decodeToolCommand(envelope.tool, "op_${UUID.randomUUID()}", envelope.args, zoneId, categories, lastLedgerQuery)
+                    val clientOpId = "op_s${chatSessionId}_${turnRunId}_$step"
+                    val command = decodeToolCommand(envelope.tool, clientOpId, envelope.args, zoneId, categories, lastLedgerQuery)
                         ?: return buildErrorOutcome("模型生成的整理命令参数无效，未执行任何修改。", totalUsage)
                     if (mergeOnly && (command !is ManageCatalogCommand || command.kind != CatalogToolKind.ACCOUNT ||
                             command.action !in setOf(CatalogToolAction.LIST, CatalogToolAction.MERGE))) {
@@ -719,6 +848,12 @@ internal object AiLedgerHarnessBridge {
                         )
                     }
                     if (result.status != LedgerToolStatus.SUCCEEDED) return buildErrorOutcome(result.message ?: "执行失败", totalUsage)
+                    if (command.risk == LedgerOperationRisk.READ_ONLY) {
+                        lastCommandWasReadOnly = true
+                    } else {
+                        lastCommandWasReadOnly = false
+                        hasSuccessfulLocalWrite = true
+                    }
                     if (!sendScopes.canShareSummary(command)) {
                         if (staged.isNotEmpty()) return onlineFailure()
                         return buildCapabilityOutcome(result, command, session, chatSessionId, toolLabel, totalUsage)
@@ -737,7 +872,13 @@ internal object AiLedgerHarnessBridge {
                 role = ChatRole.ASSISTANT,
                 content = formatToolReply(fallback, defaultSuccess = "已完成本轮工具执行，请核对下方回执。", defaultFail = "操作未执行。"),
                 payloadType = ChatPayloadType.TEXT,
-                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(usage = totalUsage, harnessReceipt = receipt))
+                payloadJson = AiMessageCodec.encodeTextMeta(
+                    AiTextMessagePayload(
+                        usage = totalUsage,
+                        harnessReceipt = receipt,
+                        onlineReadOnly = lastCommandWasReadOnly && !hasSuccessfulLocalWrite
+                    )
+                )
             )
         )
     }
@@ -750,23 +891,72 @@ internal object AiLedgerHarnessBridge {
         CatalogToolKind.PERSON -> sendPeople
     }
 
-    private fun requestsChange(text: String): Boolean {
-        if (Regex("请勿|不要|不准|不用|别帮|暂不|怎么|如何|是否|能否|[？?]|吗[。！]?$").containsMatchIn(text)) return false
-        if (candidateSelectionRegex.containsMatchIn(text.trim())) return true
-        if (TurnPlanner.isRefundRequest(text)) return true
-        val action = spokenAction(text)
-        if (action != null) {
-            // 创建计划不代表今天就消费了。只允许排除即时扣款的补充说明。
-            val request = if (action == SpokenAction.SCHEDULE || action == SpokenAction.TEMPLATE) {
-                text.replace(Regex("[，,]别(?:现在|直接|今天|就)*(?:扣钱|扣款|记成今天的消费|入账)[。！! ]*$"), "")
-            } else text
-            return !Regex("别|不(?!变)|假如|如果|举例|假设|先看|试算").containsMatchIn(request) &&
-                (action == SpokenAction.CANCEL_SCHEDULE || !request.contains("取消"))
+    private val pureQuestionPrefixRegex = Regex("""怎么|如何|是否|要不要|该不该|是不是(?:要|已经|可以)|有没有|假如|如果|假设|举例|先看|试算""")
+    private val capabilityQuestionRegex = Regex(
+        """^(?:请问)?(?:你)?(?:能不?能|可不可以|可以|能否|支持)(?:支持)?(?:直接|帮我)?(?:删除|删掉|修改|编辑|清空|恢复|合并|归档|新建|创建|添加|撤销|记|管理)(?:账单|流水|记录|分类|账户|账本|订阅|模板|周期账单|活动)?[吗么呢？?。！!]*$"""
+    )
+    private val statusQuestionRegex = Regex(
+        """(?:删掉?|改|清空|恢复|合并|入账|记|更新|归档|撤销|取消|设置)(?:了|过|好|完|成功)(?:吗|没|没有)[？?。！!]*$"""
+    )
+    private val politeRequestPattern = Regex(
+        """(?:(?:帮我|请|麻烦|能|能否|能不能|可以)(?:帮我|替我)?(?:把|将).{1,40}(?:改成|改为|改到|调整|修改|更新|清空|删除|删了|删掉|移除|移入|移到|扔进|清除|恢复|合并|合成|归类|归到|归档|停用|重命名|重写)|(?:帮我|请|麻烦)(?:把|将)?.{0,40}(?:改成|改为|改到|调整|修改|更新|清空|删除|删了|删掉|移除|移入|移到|扔进|清除|恢复|合并|合成|归类|归到|新增|添加|新建|创建|记录|记一|记入|设置|设为|归档|停用|跳过|发起|结清|结算|套用|回滚|还原|重命名|重写)).*?(?:好吗|行吗|可以吗|吗|么|好不好|行不行)?[？?。！!]*$"""
+    )
+    private val otherScopeExclusionRegex = Regex(
+        """[，,；;]\s*(?:不要|不用|别|勿)(?:删|删除|删掉|改|修改|动|影响|碰)(?:其他的?|别的|其他账单|其余的?|剩下的?|外面的?)[。！!？?]*$"""
+    )
+    private val scheduleNoImmediateDebitRegex = Regex(
+        """[，,]别(?:现在|直接|今天|就)*(?:扣钱|扣款|记成今天的消费|入账)[。！! ]*$"""
+    )
+    private val prohibitionRegex = Regex(
+        """请勿|不准|别帮|暂不|(?:^|[，,；;。！!\s])(?:不要|不用|别)(?:帮我|替我)?(?:把|将|删|删除|删掉|改|修改|动|移|清|记|入账|合并|恢复|取消|撤销|执行|操作|处理|设置|归档|停用)"""
+    )
+    private val assistantClarifyHintRegex = Regex(
+        """哪一?笔|哪一?条|哪一?个|请(?:说明|确认|选择|补充|告诉我|指定)|候选|匹配.{0,8}多笔|命中\s*\d+\s*笔|(?:^|\n)\s*[1-9][.、）)]"""
+    )
+    private val shortFollowUpReferenceRegex = Regex(
+        """^(?:我选|选|就|要|确认|改|删|用|是)?(?:第)?[1-9一二三四五六七八九十](?:个|笔|条|项|号)?$|^(?:就|选|要|是)?(?:这|那)?(?:一)?(?:笔|条|个)$|^(?:就|选|要|是)?(?:\d+(?:\.\d{1,2})?\s*(?:块|元|块钱|圆)|今天|昨天|前天|\d{1,2}[-/.月]\d{1,2}[日号]?|[^\s？?！!。，,]{1,10})(?:的)?(?:那|这)?一?(?:笔|条|个)$"""
+    )
+
+    /** 上一轮助手列出候选或追问目标时，识别用户的简短指代回复（如“第一笔”“35元那笔”）。 */
+    internal fun isFollowUpReference(text: String, recentHistory: List<LlmHistoryTurn>): Boolean {
+        val lastAssistant = recentHistory.lastOrNull()?.takeIf { it.role == "assistant" }?.text ?: return false
+        if (!assistantClarifyHintRegex.containsMatchIn(lastAssistant)) return false
+        val compact = text.trim().trimEnd('。', '！', '!').replace(Regex("""\s+"""), "")
+        if (compact.isEmpty() || compact.length > 24) return false
+        if (prohibitionRegex.containsMatchIn(compact) || pureQuestionPrefixRegex.containsMatchIn(compact)) return false
+        if (compact.contains('？') || compact.contains('?') || compact.endsWith("吗")) return false
+        return RefundFlow.selectionIndex(compact) != null || shortFollowUpReferenceRegex.matches(compact)
+    }
+
+    internal fun requestsChange(text: String, recentHistory: List<LlmHistoryTurn> = emptyList()): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        if (candidateSelectionRegex.containsMatchIn(trimmed)) return true
+        if (TurnPlanner.isRefundRequest(trimmed)) return true
+        // 剥离“，不要删其他的”等局部范围保护子句，避免误杀合法写请求。
+        val core = trimmed
+            .replace(otherScopeExclusionRegex, "")
+            .replace(scheduleNoImmediateDebitRegex, "")
+            .trim()
+        if (core.isEmpty()) return false
+        if (prohibitionRegex.containsMatchIn(core)) return false
+        if (pureQuestionPrefixRegex.containsMatchIn(core)) return false
+        if (capabilityQuestionRegex.matches(core)) return false
+        if (statusQuestionRegex.containsMatchIn(core)) return false
+        if (isFollowUpReference(core, recentHistory)) return true
+        val hasQuestionTone = core.contains('？') || core.contains('?') || Regex("""吗[。！!？?]*$""").containsMatchIn(core)
+        if (hasQuestionTone) {
+            return politeRequestPattern.containsMatchIn(core)
         }
-        if (accountMergeRegex.containsMatchIn(text) && text.contains("并到")) return !text.contains("别")
-        return AssetSnapshotTextParser.isRequest(text) || Regex(
-            "改成|改为|改到|调整|修改|更新|清空|删除|删了|删掉|移除|移入|扔进|清除|恢复|合并|合成|撤销|归类|归到|新增|添加|新建|创建|建[个一]|记录|记一|记入|设置|设为|建.*分类|归档|停用|使用一次|打卡|加一|跳过|确认|发起|结清|结算|套用|应用模板|回滚|还原|重命名|重写|保存.*快照|购买"
-        ).containsMatchIn(text)
+        val action = spokenAction(core)
+        if (action != null) {
+            return !Regex("别|不(?!变)|假如|如果|举例|假设|先看|试算").containsMatchIn(core) &&
+                (action == SpokenAction.CANCEL_SCHEDULE || !core.contains("取消"))
+        }
+        if (accountMergeRegex.containsMatchIn(core) && core.contains("并到")) return !core.contains("别")
+        return AssetSnapshotTextParser.isRequest(core) || Regex(
+            "改成|改为|改到|调整|修改|更新|清空|删除|删了|删掉|移除|移入|移到|扔进|清除|恢复|合并|合成|撤销|归类|归到|新增|添加|新建|创建|建[个一]|记录|记一|记入|设置|设为|建.*分类|归档|停用|使用一次|打卡|加一|跳过|确认|发起|结清|结算|套用|应用模板|回滚|还原|重命名|重写|保存.*快照|购买"
+        ).containsMatchIn(core)
     }
 
     private fun AiSendScopes.canShareSummary(command: LedgerToolCommand): Boolean = when (command) {
@@ -1354,9 +1544,18 @@ internal object AiLedgerHarnessBridge {
         else -> null
     }
 
-    internal fun claimsWrite(reply: String): Boolean =
-        Regex("""记好了|已.{0,14}(设为|扣除|入账|记下|记账|删除|清空|修改|调整为|合并|添加|设置为|归档|恢复|新建|保存|记了|改为|记入)|(?:删除|记账|入账|修改|保存|恢复|合并)成功""")
-            .containsMatchIn(reply)
+    internal fun claimsWrite(reply: String): Boolean {
+        val explicitSuccess = Regex(
+            """(?:创建|删除|记账|入账|修改|保存|恢复|合并|更新|添加|新建|归档|设置)成功|(?:操作|修改|删除|更新|创建|写入|处理)(?:已)?完成|写入完毕|已处理完成|已更新完成|已完成(?:修改|删除|更新|创建|写入|入账|操作|合并|恢复|归档|清空)"""
+        )
+        if (explicitSuccess.containsMatchIn(reply)) return true
+        if (Regex("""(?:尚未|未|没有|并未)(?:执行|修改|删除|保存|入账|创建|更新|写入|更改)""").containsMatchIn(reply)) {
+            return false
+        }
+        return Regex(
+            """记好了|已(?:经)?[^，,。？！?!\n]{0,14}(?:设为|扣除|入账|记下|记账|删除|删掉|移入回收站|清空|修改|调整为|合并|添加|设置为|归档|恢复|新建|创建|更新|保存|记了|改为|记入|写入)"""
+        ).containsMatchIn(reply)
+    }
 
     internal fun onlineFailure() = buildErrorOutcome("外部 AI 未能完成这次请求，未自动切换到本地。可重新发送、关闭外部 AI 后重试，或点键盘手工记账。", null)
 
@@ -1451,7 +1650,7 @@ internal object AiLedgerHarnessBridge {
             你是「清欢智记」整本账本数据库助手：负责把用户的自然语言转换成结构化查询/修改命令，由本机数据库精确执行并统计结果；只能处理本应用的设置、记账、查账、改账与账本管理任务（流水、目录、资产/订阅、周期、模板、AA 活动、习惯记忆、自检与检查点）。今天 $today（时区 $zoneId）。
             严禁回答闲聊、写代码、翻译、写作、百科、天气、情感陪聊或投资理财建议；遇到非记账问题必须直接返回 {"type":"final","reply":"..."} 简短拒绝并引导回记账，不调用任何工具。
             你只能通过本地工具读写账本，绝不自己估算金额或伪造成功；每次只返回一个合法 JSON 对象（不要 markdown 代码块）：
-            1) 调用工具：{"type":"tool_call","tool":"<工具名>","operationId":"唯一ID","args":{...}}
+            1) 调用工具：{"type":"tool_call","tool":"<工具名>","args":{...}}（operationId 由本机自动生成，无需填写）
             2) 结束回复：{"type":"final","reply":"简明中文总结（仅陈述本机回执中的真实结果）"}
             可用工具与 args（金额统一按分 amountCents，日期 yyyy-MM-dd）：
             - QUERY_LEDGER: {"startDate":"yyyy-MM-dd","endDate":"yyyy-MM-dd","rootKind":"EXPENSE|INCOME|EXCLUDED","keyword":"...","categoryIds":[1],"paymentAccountId":1,"platformId":1,"ledgerId":1,"minOriginalCents":0,"maxOriginalCents":100000,"expectedCount":3,"sampleLimit":20,"mode":"AUTO|AGGREGATE_ONLY|CANDIDATE_ROWS|SNAPSHOT_SUMMARY"}
@@ -1472,12 +1671,14 @@ internal object AiLedgerHarnessBridge {
             - RESTORE_TRANSACTION: {"stableIds":["..."]}
             - UNDO_OPERATION: {"undoToken":"...","skipConflicts":false}
             - PURGE_TRASH: {"purgeAll":true,"stableIds":[]}
-            - MANAGE_CATALOG: {"action":"LIST|CREATE|RENAME|ARCHIVE|UPDATE|MERGE","kind":"CATEGORY|LEDGER|ACCOUNT|PLATFORM|PERSON","name":"...","newName":"...","rootKind":"EXPENSE|INCOME|EXCLUDED","parentName":"...","accountGroup":"DEBIT_CARD|CREDIT|E_WALLET|INVESTMENT|STORED_VALUE|CASH","institution":"招商银行","lastFour":"8848","liability":false,"accountIds":[1,2],"targetAccountId":1,"accountNames":["账户A","账户B"],"targetName":"账户A"}
+            - MANAGE_CATALOG: {"action":"LIST|CREATE|RENAME|ARCHIVE|UPDATE|MERGE","kind":"CATEGORY|LEDGER|ACCOUNT|PLATFORM|PERSON","name":"...","newName":"...","rootKind":"EXPENSE|INCOME|EXCLUDED","parentName":"...","accountGroup":"CASH|DEBIT_CARD|CREDIT|E_WALLET|INVESTMENT|STORED_VALUE","institution":"招商银行","lastFour":"8848","liability":false,"accountIds":[1,2],"targetAccountId":1,"accountNames":["账户A","账户B"],"targetName":"账户A"}
+            创建 ACCOUNT（action=CREATE, kind=ACCOUNT）时必须明确传入 accountGroup（CASH|DEBIT_CARD|CREDIT|E_WALLET|INVESTMENT|STORED_VALUE）与可选 liability（布尔值），绝不按名称猜测账户类型；若用户未明确说明账户类型，先用 final 澄清。
             “把所有某分期账户都改为基础账户”表示账户合并，禁止用流水修改代替。先查询 ACCOUNT 目录，分期期数可用中文或阿拉伯数字表示，目录可确认时使用真实 ID。口头确认只继续生成合并预览。
             账户属性修改使用 UPDATE。账户合并使用 MERGE：当用户已明确来源账户与保留账户时，直接调用 MANAGE_CATALOG(action=MERGE, ...)，用 accountNames 列出全部来源和目标的完整名称、targetName 填保留项，或 accountIds 列出全部来源和目标的 ID、targetAccountId 填保留项，由 App 本机自动弹出原生二次确认弹窗，不要先用纯文字询问确认；若未明确保留账户则先用 final 澄清。
             回复中的金额必须直接引用回执中的 amountYuan / netAmountYuan，不要自行把 amountCents 除以 100 换算。
             账户是储蓄卡还是信用卡、是否计入负债，严格以 MANAGE_CATALOG(LIST, ACCOUNT) 返回的用户设置为准，绝不按 Visa/万事达等卡组织品牌擅自推断。
-            - MANAGE_ASSET: {"action":"LIST_SNAPSHOTS|CREATE_SNAPSHOT|LIST_ITEMS|CREATE_ITEM|UPDATE_ITEM|INCREMENT_USE|DELETE_ITEM","itemType":"SUBSCRIPTION|DURABLE_ASSET","name":"...","amountCents":14500,"cycleDays":30,"startDateIso":"yyyy-MM-dd","categoryLabel":"...","accountLabel":"...","autoRenew":true,"note":"...","snapshotEntries":{"微信零钱":500000}}
+            - MANAGE_ASSET: {"action":"LIST_SNAPSHOTS|CREATE_SNAPSHOT|LIST_ITEMS|CREATE_ITEM|UPDATE_ITEM|INCREMENT_USE|DELETE_ITEM","itemType":"SUBSCRIPTION|DURABLE_ASSET","name":"...","amountCents":14500,"cycleDays":30,"startDateIso":"yyyy-MM-dd","categoryLabel":"...","accountLabel":"...","autoRenew":true,"status":"ACTIVE|IDLE|RETIRED|SOLD","note":"...","snapshotEntries":{"微信零钱":500000}}
+            MANAGE_ASSET 的 UPDATE_ITEM 支持可选 autoRenew（不修改则省略，勿传默认值覆盖原设置）与 status（ACTIVE|IDLE|RETIRED|SOLD）。
             用户要求加订阅或把购买的东西加到物品里，用 MANAGE_ASSET 的 CREATE_ITEM。登记模板、周期规则、AA 活动分别用对应管理工具，不能因句子带有金额改记普通流水。查询订阅数量以本机回执的订阅中、已停用计数为准，不根据耐用物品数量推断实际扣费。
             创建盘点时从口述、列表、混合文字中提取全部日期和账户。一次返回 {"action":"CREATE_SNAPSHOT","periods":[{"startDateIso":"2026-11-20","snapshotEntries":{"微信":1234,"Visa":266},"totalCents":1500},{"startDateIso":"2026-12-01","snapshotEntries":{"微信":100,"Visa":"沿用"}}]}。所有余额和合计均为整数分。今天使用 $today。尾号只辅助辨认账户，不是金额。补充说明两种名称指同一卡时只列一个账户。其余为零表示未列出的账户，不要生成名为“其余”或“其他”的虚拟账户。只有用户明确提供合计时才填 totalCents，沿用上期写字符串“沿用”。未提供的合计省略该字段，沿用指上期同一账户。只生成待核对草稿，不调用流水工具。
             - MANAGE_RECURRING: {"action":"LIST|CREATE|CONFIRM_DUE|SKIP_DUE|CANCEL","name":"...","amountCents":300000,"frequency":"DAILY|WEEKLY|MONTHLY|YEARLY","intervalDays":30,"variableAmount":false,"categoryName":"...","accountLabel":"...","note":"..."}
@@ -1943,7 +2144,8 @@ internal object AiLedgerHarnessBridge {
                     isEventChild = row.isEventChild
                 )
             }.orEmpty(),
-            undoToken = result.undoToken
+            undoToken = result.undoToken,
+            undoTokens = listOfNotNull(result.undoToken?.takeIf(String::isNotBlank))
         )
 
     private fun mergeUsage(a: AiUsageMetrics?, b: AiUsageMetrics?): AiUsageMetrics? {

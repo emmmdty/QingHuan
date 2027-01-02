@@ -153,6 +153,10 @@ internal object TurnPlanner {
             PreTurnDecision.Harness -> return ChatTurnRoute.HARNESS_ONLINE
             PreTurnDecision.Continue -> Unit
         }
+        // 消费变化与长期未用订阅洞察：在线 AI 开启时统一交由在线工具回路，离线时走本地确定性洞察兜底。
+        if (InsightRequest.parse(userText) != null) {
+            return if (onlineModelAvailable) ChatTurnRoute.HARNESS_ONLINE else ChatTurnRoute.LOCAL_ONLY
+        }
         val activeCategories = categories.filter { !it.isArchived }
         val activeAccounts = accounts.filter { !it.isArchived }
         val hadPending = state.pendingDraft != null || state.awaitingAccountCandidates.isNotEmpty()
@@ -187,11 +191,11 @@ internal object TurnPlanner {
             return ChatTurnRoute.HARNESS_ONLINE
         }
         if (onlineModelAvailable && !hadPending) {
-            // 候选账户/关联人与草稿修正属于本地交互上下文，保留本地承接；其余默认走 AI。
-            if (local.outcome.action == DialogueAction.UPDATE_DRAFT || local.outcome.state.pendingQuery != null) {
-                return ChatTurnRoute.LOCAL_ONLY
-            }
-            return if (IntentClassifier.classify(userText) == ParseIntent.QUERY) {
+            // 在线 AI 开启且无本地待补草稿/待选账户上下文时，不再把 UPDATE_DRAFT 或 pendingQuery 澄清静默截断为 LOCAL_ONLY。
+            return if (local.outcome.state.pendingQuery != null ||
+                IntentClassifier.classify(userText) == ParseIntent.QUERY ||
+                AiQueryHeuristics.isAnalysisIntent(userText)
+            ) {
                 ChatTurnRoute.HARNESS_ONLINE
             } else {
                 ChatTurnRoute.WRITE_ONLINE

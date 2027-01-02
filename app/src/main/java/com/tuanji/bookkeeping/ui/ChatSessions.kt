@@ -41,6 +41,142 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
+internal class DraftCancelInputStore {
+    private val bySession = ConcurrentHashMap<Long, String>()
+    @Volatile
+    private var newSessionInput: String? = null
+
+    fun recordCrossSessionCancelledText(targetSessionId: Long?, text: String): Boolean {
+        if (text.isBlank()) return false
+        if (targetSessionId != null) {
+            bySession[targetSessionId] = text
+        } else {
+            newSessionInput = text
+        }
+        return true
+    }
+
+    fun takeForSession(sessionId: Long?): String? = if (sessionId != null) {
+        bySession.remove(sessionId)
+    } else {
+        val saved = newSessionInput
+        newSessionInput = null
+        saved
+    }
+
+    fun removeSession(sessionId: Long) {
+        bySession.remove(sessionId)
+    }
+
+    fun clear() {
+        bySession.clear()
+        newSessionInput = null
+    }
+}
+
+internal object HarnessSessionActionRunner {
+    suspend fun confirmPending(
+        sid: Long,
+        pending: PendingHarnessCommand,
+        pendingBySession: ConcurrentHashMap<Long, PendingHarnessCommand>,
+        activeSessionId: () -> Long?,
+        syncUi: () -> Unit,
+        showToast: (String) -> Unit,
+        execute: suspend (PendingHarnessCommand) -> AiChatMessageEntity,
+        persistReply: suspend (Long, AiChatMessageEntity) -> Unit
+    ): Boolean {
+        fun restoreOnFailure(message: String) {
+            pendingBySession.putIfAbsent(sid, pending)
+            if (activeSessionId() == sid) {
+                syncUi()
+            }
+            showToast(message)
+        }
+        val outcome = runCatchingCancellable { execute(pending) }
+        val reply = outcome.getOrElse { err ->
+            restoreOnFailure("确认操作执行失败：${err.message?.takeIf { it.isNotBlank() } ?: "请核对后重试"}")
+            return false
+        }
+        runCatchingCancellable {
+            persistReply(pending.chatSessionId, reply)
+        }.onFailure { err ->
+            showToast("操作已执行，但回执保存失败：${err.message ?: "未知错误"}")
+            return false
+        }
+        showToast(reply.content.take(40))
+        return true
+    }
+
+    suspend fun undoOperation(
+        message: AiChatMessageEntity,
+        undoToken: String,
+        skipConflicts: Boolean,
+        loadLatestMessage: suspend (Long, Long) -> AiChatMessageEntity?,
+        updateMessage: suspend (AiChatMessageEntity) -> Unit,
+        showToast: (String) -> Unit,
+        executeUndoBatch: suspend (Long, List<String>, Boolean) -> AiLedgerHarnessBridge.HarnessUndoBatchOutcome
+    ): Boolean {
+        val latestMsg = runCatchingCancellable {
+            loadLatestMessage(message.sessionId, message.id)
+        }.getOrNull() ?: message
+        val meta = AiMessageCodec.decodeTextMeta(latestMsg.payloadJson)
+        val receipt = meta?.harnessReceipt
+        val tokens = receipt?.undoTokens?.takeIf { it.isNotEmpty() } ?: listOf(undoToken)
+        val batchOutcome = runCatchingCancellable {
+            executeUndoBatch(latestMsg.sessionId, tokens, skipConflicts)
+        }
+        val result = batchOutcome.getOrElse { err ->
+            val reason = "撤销失败：${err.message?.takeIf { it.isNotBlank() } ?: "未知错误"}"
+            if (receipt != null) {
+                val updated = meta.copy(harnessReceipt = receipt.copy(undoSummary = reason))
+                runCatchingCancellable {
+                    updateMessage(latestMsg.copy(payloadJson = AiMessageCodec.encodeTextMeta(updated)))
+                }
+            }
+            showToast(reason)
+            return false
+        }
+        if (receipt != null) {
+            val updatedReceipt = when {
+                result.allSucceeded -> receipt.copy(
+                    undone = true,
+                    undoToken = null,
+                    undoTokens = emptyList(),
+                    conflicts = emptyList(),
+                    partialUndoAvailableCount = 0,
+                    undoSummary = result.summary
+                )
+                result.status == com.tuanji.bookkeeping.domain.LedgerToolStatus.REJECTED -> {
+                    val safeRemaining = if (result.canPartiallyUndo) {
+                        (receipt.affectedCount - result.conflicts.size).coerceAtLeast(1)
+                    } else 0
+                    receipt.copy(
+                        undoToken = result.remainingTokens.lastOrNull() ?: receipt.undoToken,
+                        undoTokens = result.remainingTokens.ifEmpty { receipt.undoTokens },
+                        conflicts = result.conflicts.take(8).map { AiHarnessConflictItem(it.entityId, it.reason) },
+                        partialUndoAvailableCount = safeRemaining,
+                        undoSummary = result.summary
+                    )
+                }
+                else -> receipt.copy(
+                    undoToken = result.remainingTokens.lastOrNull() ?: receipt.undoToken,
+                    undoTokens = result.remainingTokens.ifEmpty { receipt.undoTokens },
+                    undoSummary = result.summary
+                )
+            }
+            val updated = meta.copy(harnessReceipt = updatedReceipt)
+            runCatchingCancellable {
+                updateMessage(latestMsg.copy(payloadJson = AiMessageCodec.encodeTextMeta(updated)))
+            }.onFailure { err ->
+                showToast("${result.summary}（回执保存失败：${err.message ?: "未知错误"}）")
+                return false
+            }
+        }
+        showToast(result.summary)
+        return result.allSucceeded
+    }
+}
+
 internal class ChatSessions(
     private val runtime: LedgerRuntime,
     private val appContext: Application,
@@ -105,6 +241,7 @@ internal class ChatSessions(
     val localLedgerHarnessEnabled = MutableStateFlow(false)
     val pendingHarnessConfirmation = MutableStateFlow<PendingHarnessConfirmationUi?>(null)
     private val pendingHarnessCommandsBySession = ConcurrentHashMap<Long, PendingHarnessCommand>()
+    private val cancelledInputs = DraftCancelInputStore()
     val restoredAiInputText = MutableStateFlow<String?>(null)
     // 只在显式换会话时重建输入区，首次发送分配会话 ID 不打断下一笔输入。
     private val composerGeneration = MutableStateFlow(0L)
@@ -115,7 +252,7 @@ internal class ChatSessions(
         pendingOnlineSend = null
         pendingAiSendPreview.value = null
         syncHarnessConfirmationForActiveSession()
-        restoredAiInputText.value = null
+        restoredAiInputText.value = cancelledInputs.takeForSession(activeSessionId.value)
         composerGeneration.value++
     }
 
@@ -171,6 +308,7 @@ internal class ChatSessions(
         pendingAiSendPreview.value = null
         pendingHarnessCommandsBySession.clear()
         pendingHarnessConfirmation.value = null
+        cancelledInputs.clear()
     }
 
     fun memorySubject(sessionId: Long) = memorySubjects[sessionId]
@@ -288,6 +426,7 @@ internal class ChatSessions(
         contexts.remove(sessionId)
         memorySubjects.remove(sessionId)
         pendingHarnessCommandsBySession.remove(sessionId)
+        cancelledInputs.removeSession(sessionId)
         AiChatTaskManager.markSessionViewed(sessionId)
         runtime.scope.launch {
             val repo = runtime.awaitRepo() ?: return@launch
@@ -319,10 +458,15 @@ internal class ChatSessions(
         }
     }
 
-    /** 取消只把当前会话的图文还给输入区，不发起请求。 */
+    /** 取消待发送请求：同会话立即还给输入区；跨会话取消若文本非空也保留到原会话待恢复并提示，避免静默丢字。 */
     fun cancelAiSend(): Uri? {
         val pending = takePendingSend() ?: return null
-        if (pending.sessionId != activeSessionId.value) return null
+        if (pending.sessionId != activeSessionId.value) {
+            if (cancelledInputs.recordCrossSessionCancelledText(pending.sessionId, pending.text)) {
+                runtime.showToast("已取消原会话待发送内容，切回该会话将恢复输入")
+            }
+            return null
+        }
         if (pending.text.isNotBlank()) restoredAiInputText.value = pending.text
         return pending.imageUri
     }
@@ -390,54 +534,75 @@ internal class ChatSessions(
         val pending = pendingHarnessCommandsBySession.remove(sid) ?: return
         pendingHarnessConfirmation.value = null
         runtime.scope.launch {
-            val repo = runtime.awaitRepo() ?: return@launch
-            val reply = runCatchingCancellable {
-                AiLedgerHarnessBridge.executeConfirmedDestructive(repo, pending)
-            }.getOrNull() ?: return@launch
-            if (repo.getChatSession(pending.chatSessionId) != null) {
-                repo.insertChatMessage(reply)
+            confirmPendingHarnessCommand(sid, pending) { repo, cmd ->
+                AiLedgerHarnessBridge.executeConfirmedDestructive(repo, cmd)
             }
-            runtime.showToast(reply.content.take(40))
         }
+    }
+
+    internal suspend fun confirmPendingHarnessCommand(
+        sid: Long,
+        pending: PendingHarnessCommand,
+        executor: suspend (BookkeepingRepository, PendingHarnessCommand) -> AiChatMessageEntity
+    ) {
+        val repo = runtime.awaitRepo()
+        if (repo == null) {
+            pendingHarnessCommandsBySession.putIfAbsent(sid, pending)
+            if (activeSessionId.value == sid) syncHarnessConfirmationForActiveSession()
+            runtime.showToast("账本尚未就绪，确认操作未执行，请重试")
+            return
+        }
+        HarnessSessionActionRunner.confirmPending(
+            sid = sid,
+            pending = pending,
+            pendingBySession = pendingHarnessCommandsBySession,
+            activeSessionId = { activeSessionId.value },
+            syncUi = ::syncHarnessConfirmationForActiveSession,
+            showToast = runtime::showToast,
+            execute = { cmd -> executor(repo, cmd) },
+            persistReply = { chatSid, reply ->
+                if (repo.getChatSession(chatSid) != null) {
+                    repo.insertChatMessage(reply)
+                }
+            }
+        )
     }
 
     fun undoHarnessOperation(message: AiChatMessageEntity, undoToken: String, skipConflicts: Boolean) {
         runtime.scope.launch {
-            val repo = runtime.awaitRepo() ?: return@launch
-            val result = runCatchingCancellable {
-                AiLedgerHarnessBridge.executeUndo(repo, message.sessionId, undoToken, skipConflicts)
-            }.getOrNull() ?: return@launch
-            val meta = AiMessageCodec.decodeTextMeta(message.payloadJson)
-            val receipt = meta?.harnessReceipt
-            if (receipt != null) {
-                val updatedReceipt = when (result.status) {
-                    com.tuanji.bookkeeping.domain.LedgerToolStatus.SUCCEEDED -> receipt.copy(
-                        undone = true,
-                        conflicts = emptyList(),
-                        partialUndoAvailableCount = 0,
-                        undoSummary = result.message ?: "已撤销本次变更"
-                    )
-                    com.tuanji.bookkeeping.domain.LedgerToolStatus.REJECTED -> {
-                        val safeRemaining = if (result.canPartiallyUndo) {
-                            (receipt.affectedCount - result.conflicts.size).coerceAtLeast(1)
-                        } else 0
-                        receipt.copy(
-                            conflicts = result.conflicts.take(8).map { AiHarnessConflictItem(it.entityId, it.reason) },
-                            partialUndoAvailableCount = safeRemaining,
-                            undoSummary = result.message ?: "撤销被拦截"
-                        )
-                    }
-                    else -> receipt.copy(undoSummary = result.message ?: "撤销失败")
-                }
-                val updated = meta.copy(harnessReceipt = updatedReceipt)
-                runCatchingCancellable {
-                    repo.updateChatMessage(
-                        message.copy(payloadJson = AiMessageCodec.encodeTextMeta(updated))
-                    )
-                }
+            undoHarnessOperationInternal(message, undoToken, skipConflicts) { repo, sid, tokens, skip ->
+                AiLedgerHarnessBridge.executeUndoBatch(repo, sid, tokens, skip)
             }
-            runtime.showToast(result.message ?: "撤销操作已处理")
         }
+    }
+
+    internal suspend fun undoHarnessOperationInternal(
+        message: AiChatMessageEntity,
+        undoToken: String,
+        skipConflicts: Boolean,
+        executor: suspend (
+            BookkeepingRepository,
+            Long,
+            List<String>,
+            Boolean
+        ) -> AiLedgerHarnessBridge.HarnessUndoBatchOutcome
+    ) {
+        val repo = runtime.awaitRepo()
+        if (repo == null) {
+            runtime.showToast("账本尚未就绪，撤销未执行，请重试")
+            return
+        }
+        HarnessSessionActionRunner.undoOperation(
+            message = message,
+            undoToken = undoToken,
+            skipConflicts = skipConflicts,
+            loadLatestMessage = { sid, msgId ->
+                repo.getMessagesForSession(sid).firstOrNull { it.id == msgId }
+            },
+            updateMessage = { updated -> repo.updateChatMessage(updated) },
+            showToast = runtime::showToast,
+            executeUndoBatch = { sid, tokens, skip -> executor(repo, sid, tokens, skip) }
+        )
     }
 
     fun undoMemoryAction(message: AiChatMessageEntity, undoToken: String) {

@@ -1,5 +1,6 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.core.model.Sha256
 import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
 import com.tuanji.bookkeeping.data.local.entity.PaymentAccountEntity
 import com.tuanji.bookkeeping.data.model.ChatPayloadType
@@ -207,6 +208,41 @@ internal object RefundFlow {
         }
     }
 
+    /** 计算候选原支出的状态摘要，用于选择登记前的乐观锁校验（防候选展示后原单被改或新增冲减）。 */
+    internal fun candidateDigest(candidate: RefundCandidate): String {
+        val offsetCents = candidate.amountCents - candidate.remainingCents
+        val payload = listOf(
+            "refund-v1",
+            candidate.stableId,
+            candidate.amountCents.toString(),
+            candidate.occurredAtMillis.toString(),
+            candidate.merchant,
+            candidate.note,
+            candidate.categoryId.toString(),
+            offsetCents.toString()
+        ).joinToString("\u001F")
+        return Sha256.hex(payload)
+    }
+
+    /** 查找最近一条带有有效 refundPrompt 的助手消息，遇清空上下文边界或已完成写入/草稿即终止。 */
+    internal fun findLatestRefundPrompt(messages: List<AiChatMessageEntity>): AiRefundPromptMeta? {
+        for (i in messages.lastIndex downTo 0) {
+            val msg = messages[i]
+            if (msg.role != ChatRole.ASSISTANT) continue
+            if (msg.payloadType == ChatPayloadType.DRAFT_TRANSACTIONS) return null
+            val meta = AiMessageCodec.decodeTextMeta(msg.payloadJson)
+            if (meta?.contextReset == true) return null
+            val prompt = meta?.refundPrompt
+            if (prompt != null && prompt.stableIds.isNotEmpty()) return prompt
+            if (meta?.harnessReceipt?.status == "SUCCEEDED" &&
+                meta.harnessReceipt.tool in setOf("CREATE_TRANSACTION", "UPDATE_TRANSACTION", "DELETE_TO_TRASH", "BULK_EDIT")
+            ) {
+                return null
+            }
+        }
+        return null
+    }
+
     /** 解析“1 / 第一笔 / 选第2个”这类候选选择回复。 */
     fun selectionIndex(text: String): Int? {
         val compact = text.trim().trimEnd('。', '！', '!', '？', '?')
@@ -270,7 +306,8 @@ internal object RefundFlow {
                     kind = parsed.kind.name,
                     parsedDate = parsed.date?.toString(),
                     paymentAccountId = matchAccountId(userText, activeAccounts),
-                    stableIds = outcome.candidates.map { it.stableId }
+                    stableIds = outcome.candidates.map { it.stableId },
+                    candidateDigests = outcome.candidates.associate { it.stableId to candidateDigest(it) }
                 )
             )
             is RefundMatchOutcome.Ready -> executeCandidate(
@@ -287,7 +324,7 @@ internal object RefundFlow {
         }
     }
 
-    /** 用户回复“第 N 笔”时沿用上一轮候选列表完成登记；列表或原单过期会要求重发。 */
+    /** 用户回复“第 N 笔”时沿用上一轮候选列表完成登记；列表过期或原单已被修改会拒绝并要求重发。 */
     suspend fun handleSelection(
         index: Int,
         prompt: AiRefundPromptMeta,
@@ -295,6 +332,42 @@ internal object RefundFlow {
         nowMillis: Long,
         zoneId: String,
         chatSessionId: Long
+    ): HarnessBridgeOutcome = handleSelectionWith(
+        index = index,
+        prompt = prompt,
+        nowMillis = nowMillis,
+        zoneId = zoneId,
+        loadCandidates = { loadCandidates(repo) },
+        execute = { kind, amountCents, target, explicitDate, accountIdOverride, referenceDate, zone ->
+            executeCandidate(
+                kind = kind,
+                amountCents = amountCents,
+                target = target,
+                explicitDate = explicitDate,
+                accountIdOverride = accountIdOverride,
+                repo = repo,
+                referenceDate = referenceDate,
+                zone = zone,
+                chatSessionId = chatSessionId
+            )
+        }
+    )
+
+    internal suspend fun handleSelectionWith(
+        index: Int,
+        prompt: AiRefundPromptMeta,
+        nowMillis: Long,
+        zoneId: String,
+        loadCandidates: suspend () -> List<RefundCandidate>,
+        execute: suspend (
+            kind: RefundKind,
+            amountCents: Long,
+            target: RefundCandidate,
+            explicitDate: LocalDate?,
+            accountIdOverride: Long?,
+            referenceDate: LocalDate,
+            zone: ZoneId
+        ) -> HarnessBridgeOutcome
     ): HarnessBridgeOutcome {
         val zone = runCatching { ZoneId.of(zoneId) }.getOrElse { ZoneId.systemDefault() }
         val referenceDate = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
@@ -304,9 +377,15 @@ internal object RefundFlow {
                 refundPrompt = prompt
             )
         val kind = runCatching { RefundKind.valueOf(prompt.kind) }.getOrDefault(RefundKind.REFUND)
-        val target = loadCandidates(repo).firstOrNull { it.stableId == stableId }
+        val target = loadCandidates().firstOrNull { it.stableId == stableId }
             ?: return clarify("候选的原支出已变化或不存在，请重新发送退款/报销请求。")
         val kindLabel = if (kind == RefundKind.REIMBURSEMENT) "报销" else "退款"
+        val expectedDigest = prompt.candidateDigests[stableId]
+        if (expectedDigest != null && candidateDigest(target) != expectedDigest) {
+            return clarify(
+                "候选的原支出在展示后已被修改或已有新的冲减：\n${candidateLine(target)}\n本次未登记${kindLabel}，请重新发送退款/报销请求核对后再试。"
+            )
+        }
         if (target.remainingCents < prompt.amountCents) {
             return clarify(
                 "这笔原支出的可冲减余额不足：\n${candidateLine(target)}\n本次未登记${kindLabel}，可选其他候选或重新说明。",
@@ -314,16 +393,14 @@ internal object RefundFlow {
             )
         }
         val explicitDate = prompt.parsedDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        return executeCandidate(
-            kind = kind,
-            amountCents = prompt.amountCents,
-            target = target,
-            explicitDate = explicitDate,
-            accountIdOverride = prompt.paymentAccountId,
-            repo = repo,
-            referenceDate = referenceDate,
-            zone = zone,
-            chatSessionId = chatSessionId
+        return execute(
+            kind,
+            prompt.amountCents,
+            target,
+            explicitDate,
+            prompt.paymentAccountId,
+            referenceDate,
+            zone
         )
     }
 

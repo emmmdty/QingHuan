@@ -11,6 +11,7 @@ import com.tuanji.bookkeeping.data.local.PendingCategories
 import com.tuanji.bookkeeping.data.local.SeedData
 import com.tuanji.bookkeeping.data.local.TuanJiDatabase
 import com.tuanji.bookkeeping.domain.AccessibilityAiClassification
+import com.tuanji.bookkeeping.domain.AiAssetDraft
 import com.tuanji.bookkeeping.domain.AiTransactionDraft
 import com.tuanji.bookkeeping.domain.AiDraftPayloadCodec
 import com.tuanji.bookkeeping.domain.AiSnapshotDraft
@@ -1804,6 +1805,326 @@ class BookkeepingRepository(
 
     suspend fun incrementAmortizationUsage(id: Long) = withContext(Dispatchers.IO) {
         db.amortizationDao().incrementUsage(id)
+    }
+
+    data class AssetDraftConfirmResult(
+        val savedItemId: Long,
+        val savedTransactionId: Long?,
+        val updatedDraft: AiAssetDraft
+    )
+
+    data class ChatDraftConfirmResult(
+        val bookedDraft: AiTransactionDraft,
+        val savedTransaction: TransactionEntity,
+        val epoch: Long,
+        val alreadySaved: Boolean = false
+    )
+
+    data class CancelDraftsOutcome(
+        val cancelledCount: Int,
+        val mismatch: Boolean,
+        val inserted: Boolean
+    )
+
+    /** 单事务原子确认资产/订阅草稿：保存资产项 + 可选关联支出流水 + 更新聊天卡片状态。 */
+    suspend fun confirmAssetDraftInTransaction(
+        message: AiChatMessageEntity,
+        draftId: String,
+        entity: AmortizationItemEntity,
+        transactionDraftFactory: (Long) -> TransactionDraft?
+    ): AssetDraftConfirmResult = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val stale = "草稿已变化，请重新核对"
+            val chatDao = db.aiChatDao()
+            val currentMsg = requireNotNull(chatDao.messageInSession(message.id, message.sessionId)) { stale }
+            val payload = requireNotNull(AiDraftPayloadCodec.decode(currentMsg.payloadJson)) { stale }
+            val current = requireNotNull(payload.assetDraft?.takeIf { it.draftId == draftId }) { stale }
+            require(!current.saved && !current.cancelled) { stale }
+            val savedItemId = saveAmortizationItemInTransaction(entity)
+            val txDraft = transactionDraftFactory(savedItemId)
+            val savedTxId = txDraft?.let {
+                draftWriter.persistInTransaction(
+                    draft = it,
+                    learning = LearningOptions(origin = EvidenceOrigin.MODEL_BACKFILL)
+                ).transactionId
+            }
+            val updated = current.copy(
+                saved = true,
+                savedItemId = savedItemId,
+                savedTransactionId = savedTxId
+            )
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(payload.copy(assetDraft = updated))
+                )
+            )
+            AssetDraftConfirmResult(
+                savedItemId = savedItemId,
+                savedTransactionId = savedTxId,
+                updatedDraft = updated
+            )
+        }
+    }
+
+    /** 单事务取消资产/订阅草稿：核对未入账且未取消后标记 cancelled。 */
+    suspend fun cancelAssetDraftInTransaction(
+        message: AiChatMessageEntity,
+        draftId: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val chatDao = db.aiChatDao()
+            val currentMsg = chatDao.messageInSession(message.id, message.sessionId) ?: return@withTransaction false
+            val payload = AiDraftPayloadCodec.decode(currentMsg.payloadJson) ?: return@withTransaction false
+            val current = payload.assetDraft?.takeIf { it.draftId == draftId } ?: return@withTransaction false
+            if (current.saved || current.cancelled) return@withTransaction false
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(payload.copy(assetDraft = current.copy(cancelled = true)))
+                )
+            )
+            true
+        }
+    }
+
+    /** 单事务撤销资产/订阅草稿：先校验关联流水未被修改且无有效冲减，再原子删除资产 + 软删流水 + 更新聊天卡片。 */
+    suspend fun undoAssetDraftInTransaction(
+        message: AiChatMessageEntity,
+        draftId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): AiAssetDraft = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val stale = "草稿已变化，请重新核对"
+            val chatDao = db.aiChatDao()
+            val currentMsg = requireNotNull(chatDao.messageInSession(message.id, message.sessionId)) { stale }
+            val payload = requireNotNull(AiDraftPayloadCodec.decode(currentMsg.payloadJson)) { stale }
+            val current = requireNotNull(payload.assetDraft?.takeIf { it.draftId == draftId && it.saved }) { stale }
+
+            val savedItem = current.savedItemId?.let { db.amortizationDao().getById(it) }
+            val savedTxId = current.savedTransactionId
+            var txToSoftDelete: TransactionEntity? = null
+            if (savedTxId != null) {
+                val tx = db.transactionDao().getById(savedTxId)
+                    ?: throw IllegalStateException("关联支出记录已不存在，请到账单与物品页手动核对")
+                if (tx.deletedAtMillis != null) {
+                    throw IllegalStateException("关联支出已在回收站中，请到账单与物品页手动核对")
+                }
+                val linkedOffsets = db.transactionDao().countActiveOffsetsForTarget(savedTxId)
+                if (linkedOffsets > 0) {
+                    throw IllegalStateException("关联支出已有 $linkedOffsets 笔退款/报销冲减，请先处理冲减后再撤销")
+                }
+                val expectedPurchaseMillis = FormatUtils.parseIsoDateTime(current.startDateIso, "")
+                val unchanged = tx.rootType == RootType.EXPENSE &&
+                    tx.eventId == null &&
+                    tx.offsetTargetId == null &&
+                    tx.amortizationItemId == current.savedItemId &&
+                    tx.amountCents == current.amountCents &&
+                    tx.merchant == current.name.trim() &&
+                    tx.note == current.note.trim() &&
+                    (current.startDateIso.isBlank() || tx.occurredAtMillis == expectedPurchaseMillis)
+                if (!unchanged) {
+                    throw IllegalStateException("关联支出入账后已被修改，不能自动撤销，请手动处理")
+                }
+                txToSoftDelete = tx
+            }
+
+            if (savedItem != null) {
+                db.amortizationDao().delete(savedItem)
+            }
+            if (txToSoftDelete != null) {
+                db.transactionDao().softDeleteTransaction(txToSoftDelete.id, nowMillis)
+                personalMemory.removeEvidenceForTransaction(txToSoftDelete.stableId)
+            }
+            val reverted = current.copy(saved = false, savedItemId = null, savedTransactionId = null)
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(payload.copy(assetDraft = reverted))
+                )
+            )
+            reverted
+        }
+    }
+
+    /** 单事务批量取消草稿并写入用户指令与助手回执消息。 */
+    suspend fun cancelDraftsWithMessagesInTransaction(
+        sessionId: Long,
+        targetMessageIds: List<Long>,
+        expectedCount: Int?,
+        userMessage: AiChatMessageEntity,
+        assistantReplyFactory: (cancelledCount: Int, mismatch: Boolean) -> AiChatMessageEntity
+    ): CancelDraftsOutcome = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val chatDao = db.aiChatDao()
+            if (chatDao.getSession(sessionId) == null) {
+                return@withTransaction CancelDraftsOutcome(0, mismatch = false, inserted = false)
+            }
+            val targetSet = targetMessageIds.toSet()
+            val targets = chatDao.getMessagesForSession(sessionId).filter { it.id in targetSet }
+            var cancelledCount = 0
+            var mismatch = false
+            val updates = mutableListOf<AiChatMessageEntity>()
+            targets.forEach { message ->
+                val payload = AiDraftPayloadCodec.decode(message.payloadJson) ?: return@forEach
+                if (expectedCount != null && payload.drafts.count { !it.saved && !it.cancelled } != expectedCount) {
+                    mismatch = true
+                    return@forEach
+                }
+                var changed = false
+                val drafts = payload.drafts.map { draft ->
+                    if (!draft.saved && !draft.cancelled) {
+                        changed = true
+                        cancelledCount += 1
+                        draft.copy(cancelled = true, revision = draft.revision + 1)
+                    } else draft
+                }
+                if (changed) {
+                    updates += message.copy(payloadJson = AiDraftPayloadCodec.encode(payload.copy(drafts = drafts)))
+                }
+            }
+            if (!mismatch) {
+                updates.forEach { chatDao.update(it) }
+            } else {
+                cancelledCount = 0
+            }
+            chatDao.insert(userMessage.copy(sessionId = sessionId))
+            val assistantMessage = assistantReplyFactory(cancelledCount, mismatch).copy(sessionId = sessionId)
+            chatDao.insert(assistantMessage)
+            chatDao.touchSession(sessionId, assistantMessage.createdAtMillis)
+            CancelDraftsOutcome(cancelledCount, mismatch, inserted = true)
+        }
+    }
+
+    /** 单事务取消单张草稿卡片内全部未入账草稿。 */
+    suspend fun cancelDraftCardInTransaction(message: AiChatMessageEntity): Int = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val chatDao = db.aiChatDao()
+            val latest = chatDao.messageInSession(message.id, message.sessionId) ?: return@withTransaction 0
+            val payload = AiDraftPayloadCodec.decode(latest.payloadJson) ?: return@withTransaction 0
+            var count = 0
+            val drafts = payload.drafts.map { draft ->
+                if (!draft.saved && !draft.cancelled) {
+                    count += 1
+                    draft.copy(cancelled = true, revision = draft.revision + 1)
+                } else draft
+            }
+            if (count == 0) return@withTransaction 0
+            chatDao.update(latest.copy(payloadJson = AiDraftPayloadCodec.encode(payload.copy(drafts = drafts))))
+            count
+        }
+    }
+
+    /** 单事务确认普通流水草稿：核对版本/取消状态 + 幂等落库 + 更新聊天卡片状态，避免已落库却卡片未同步。 */
+    suspend fun confirmChatDraftInTransaction(
+        message: AiChatMessageEntity,
+        proposedDraft: AiTransactionDraft,
+        transactionDraft: TransactionDraft,
+        learning: LearningOptions
+    ): ChatDraftConfirmResult = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val chatDao = db.aiChatDao()
+            val txDao = db.transactionDao()
+            val epoch = currentLedgerEpoch()
+            val currentMsg = requireNotNull(chatDao.messageInSession(message.id, message.sessionId)) {
+                "草稿已不存在，请重新核对"
+            }
+            val currentPayload = requireNotNull(AiDraftPayloadCodec.decode(currentMsg.payloadJson)) {
+                "草稿数据异常，请重新核对"
+            }
+            val currentDraft = currentPayload.drafts.firstOrNull { it.draftId == proposedDraft.draftId }
+                ?: throw IllegalStateException("草稿已不存在，请重新核对")
+            if (proposedDraft.revision < currentDraft.revision) {
+                throw IllegalStateException("草稿已更新，请重新确认")
+            }
+            if (currentDraft.cancelled) {
+                throw IllegalStateException("草稿已取消，请重新输入")
+            }
+            if (currentDraft.saved) {
+                val existingTx = currentDraft.savedTransactionId?.let { txDao.getById(it) }
+                    ?: txDao.getBySourceDraftId(currentDraft.draftId)
+                    ?: throw IllegalStateException("该草稿已入账，请勿重复确认")
+                return@withTransaction ChatDraftConfirmResult(
+                    bookedDraft = currentDraft,
+                    savedTransaction = existingTx,
+                    epoch = currentDraft.savedLedgerEpoch ?: epoch,
+                    alreadySaved = true
+                )
+            }
+            val txId = draftWriter.persistInTransaction(transactionDraft, learning).transactionId
+            val savedTx = requireNotNull(txDao.getById(txId)) { "账单落库后读取失败" }
+            val ledgerIds = txDao.getLedgerIdsForTransaction(savedTx.id)
+            val signature = AiDraftUndoGuard.signature(savedTx, ledgerIds)
+            val bookedDraft = proposedDraft.copy(
+                bookingIssue = "",
+                saved = true,
+                savedTransactionId = savedTx.id,
+                savedTxSignature = signature,
+                savedLedgerEpoch = epoch,
+                savedStableUid = savedTx.stableId
+            )
+            val updatedDrafts = currentPayload.drafts.map {
+                if (it.draftId == proposedDraft.draftId) bookedDraft else it
+            }
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(currentPayload.copy(drafts = updatedDrafts))
+                )
+            )
+            ChatDraftConfirmResult(
+                bookedDraft = bookedDraft,
+                savedTransaction = savedTx,
+                epoch = epoch,
+                alreadySaved = false
+            )
+        }
+    }
+
+    /** 异常回读补偿：若草稿流水已按 sourceDraftId 落库但卡片尚未更新，幂等补齐卡片已入账状态。 */
+    suspend fun reconcileSavedDraftCardIfPersisted(
+        message: AiChatMessageEntity,
+        draftId: String
+    ): ChatDraftConfirmResult? = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val txDao = db.transactionDao()
+            val savedTx = txDao.getBySourceDraftId(draftId)
+                ?.takeIf { it.deletedAtMillis == null }
+                ?: return@withTransaction null
+            val chatDao = db.aiChatDao()
+            val currentMsg = chatDao.messageInSession(message.id, message.sessionId) ?: return@withTransaction null
+            val currentPayload = AiDraftPayloadCodec.decode(currentMsg.payloadJson) ?: return@withTransaction null
+            val currentDraft = currentPayload.drafts.firstOrNull { it.draftId == draftId } ?: return@withTransaction null
+            val epoch = currentLedgerEpoch()
+            if (currentDraft.saved) {
+                return@withTransaction ChatDraftConfirmResult(
+                    bookedDraft = currentDraft,
+                    savedTransaction = savedTx,
+                    epoch = currentDraft.savedLedgerEpoch ?: epoch,
+                    alreadySaved = true
+                )
+            }
+            val ledgerIds = txDao.getLedgerIdsForTransaction(savedTx.id)
+            val signature = AiDraftUndoGuard.signature(savedTx, ledgerIds)
+            val syncedDraft = currentDraft.copy(
+                bookingIssue = "",
+                saved = true,
+                savedTransactionId = savedTx.id,
+                savedTxSignature = signature,
+                savedLedgerEpoch = epoch,
+                savedStableUid = savedTx.stableId
+            )
+            val updatedDrafts = currentPayload.drafts.map {
+                if (it.draftId == draftId) syncedDraft else it
+            }
+            chatDao.update(
+                currentMsg.copy(
+                    payloadJson = AiDraftPayloadCodec.encode(currentPayload.copy(drafts = updatedDrafts))
+                )
+            )
+            ChatDraftConfirmResult(
+                bookedDraft = syncedDraft,
+                savedTransaction = savedTx,
+                epoch = epoch,
+                alreadySaved = true
+            )
+        }
     }
 
     // === AI Providers CRUD (API keys stored exclusively in AndroidKeyStore-backed ApiKeyVault) ===

@@ -1,6 +1,12 @@
 package com.tuanji.bookkeeping.ai
 
+import com.tuanji.bookkeeping.data.local.entity.AiChatMessageEntity
+import com.tuanji.bookkeeping.data.model.ChatPayloadType
+import com.tuanji.bookkeeping.data.model.ChatRole
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -161,5 +167,122 @@ class RefundFlowTest {
         val result = RefundFlow.match(2_000L, listOf("松林咖啡"), null, pool, zone)
         assertTrue(result is RefundMatchOutcome.Ready)
         assertEquals(1L, (result as RefundMatchOutcome.Ready).target.id)
+    }
+
+    @Test
+    fun refundPromptCandidateDigests_detectsStaleModificationAndStaysBackwardCompatible() = runBlocking {
+        val original = candidate(1, "AutoDL", 10_000, remaining = 10_000, date = "2026-10-01", note = "GPU充值")
+        val second = candidate(2, "AutoDL", 20_000, remaining = 20_000, date = "2026-11-01", note = "算力卡")
+        val digest1 = RefundFlow.candidateDigest(original)
+        assertNotEquals(digest1, RefundFlow.candidateDigest(original.copy(amountCents = 12_000)))
+        assertNotEquals(digest1, RefundFlow.candidateDigest(original.copy(remainingCents = 8_000)))
+        assertNotEquals(digest1, RefundFlow.candidateDigest(original.copy(note = "已改备注")))
+        assertNotEquals(digest1, RefundFlow.candidateDigest(original.copy(merchant = "新商户")))
+
+        // 旧版 JSON 没有 candidateDigests 时向后兼容解码为空 Map
+        val legacyJson = """{"localQuery":true,"refundPrompt":{"amountCents":5453,"kind":"REFUND","stableIds":["tx-1","tx-2"]}}"""
+        val decodedLegacy = AiMessageCodec.decodeTextMeta(legacyJson)?.refundPrompt
+        assertEquals(emptyMap<String, String>(), decodedLegacy?.candidateDigests)
+
+        val prompt = AiRefundPromptMeta(
+            amountCents = 5_000L,
+            kind = "REFUND",
+            stableIds = listOf(original.stableId, second.stableId),
+            candidateDigests = mapOf(
+                original.stableId to RefundFlow.candidateDigest(original),
+                second.stableId to RefundFlow.candidateDigest(second)
+            )
+        )
+
+        // 原单在候选展示后被修改（如金额或已冲减额变动）-> 乐观锁拦截，不执行登记
+        var executed = false
+        val conflict = RefundFlow.handleSelectionWith(
+            index = 1,
+            prompt = prompt,
+            nowMillis = now,
+            zoneId = zone.id,
+            loadCandidates = { listOf(original.copy(remainingCents = 7_000L), second) },
+            execute = { _, _, _, _, _, _, _ ->
+                executed = true
+                error("should not execute on digest mismatch")
+            }
+        )
+        assertFalse(executed)
+        assertTrue("应提示原支出已变动并拒绝登记: ${conflict.message.content}", conflict.message.content.contains("已被修改或已有新的冲减"))
+
+        // 原单未变动 -> 正常放行执行
+        val ok = RefundFlow.handleSelectionWith(
+            index = 1,
+            prompt = prompt,
+            nowMillis = now,
+            zoneId = zone.id,
+            loadCandidates = { listOf(original, second) },
+            execute = { _, amountCents, target, _, _, _, _ ->
+                executed = true
+                HarnessBridgeOutcome(
+                    AiChatMessageEntity(
+                        role = ChatRole.ASSISTANT,
+                        content = "已登记 ${target.stableId} 退款 $amountCents 分",
+                        payloadType = ChatPayloadType.TEXT
+                    )
+                )
+            }
+        )
+        assertTrue(executed)
+        assertTrue(ok.message.content.contains("tx-1"))
+    }
+
+    @Test
+    fun findLatestRefundPrompt_skipsInterveningNoticesAndStopsAtResetOrCompletedWrite() {
+        val prompt = AiRefundPromptMeta(
+            amountCents = 5_000L,
+            kind = "REFUND",
+            stableIds = listOf("tx-1", "tx-2")
+        )
+        val promptMsg = AiChatMessageEntity(
+            id = 1,
+            sessionId = 1,
+            role = ChatRole.ASSISTANT,
+            content = "找到多笔匹配的原支出",
+            payloadType = ChatPayloadType.TEXT,
+            payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localQuery = true, refundPrompt = prompt))
+        )
+        val noticeMsg = AiChatMessageEntity(
+            id = 2,
+            sessionId = 1,
+            role = ChatRole.ASSISTANT,
+            content = "请求超时，请重试",
+            payloadType = ChatPayloadType.TEXT,
+            payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(retrySuggested = true))
+        )
+        assertEquals(prompt, RefundFlow.findLatestRefundPrompt(listOf(promptMsg, noticeMsg)))
+
+        val resetMsg = AiChatMessageEntity(
+            id = 3,
+            sessionId = 1,
+            role = ChatRole.ASSISTANT,
+            content = "已清空上下文",
+            payloadType = ChatPayloadType.TEXT,
+            payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(contextReset = true))
+        )
+        assertNull(RefundFlow.findLatestRefundPrompt(listOf(promptMsg, resetMsg)))
+
+        val bookedMsg = AiChatMessageEntity(
+            id = 4,
+            sessionId = 1,
+            role = ChatRole.ASSISTANT,
+            content = "已登记退款",
+            payloadType = ChatPayloadType.TEXT,
+            payloadJson = AiMessageCodec.encodeTextMeta(
+                AiTextMessagePayload(
+                    harnessReceipt = AiHarnessReceiptMeta(
+                        operationId = "op-1",
+                        tool = "CREATE_TRANSACTION",
+                        status = "SUCCEEDED"
+                    )
+                )
+            )
+        )
+        assertNull(RefundFlow.findLatestRefundPrompt(listOf(promptMsg, bookedMsg)))
     }
 }

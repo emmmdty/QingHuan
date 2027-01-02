@@ -31,12 +31,51 @@ import com.tuanji.bookkeeping.domain.DraftCatalog
 import com.tuanji.bookkeeping.domain.FormatUtils
 import com.tuanji.bookkeeping.domain.ReconciliationAdapters
 import com.tuanji.bookkeeping.domain.TransactionDraftFactory
+import com.tuanji.bookkeeping.engine.memory.EvidenceOrigin
+import com.tuanji.bookkeeping.engine.memory.LearningOptions
 import com.tuanji.bookkeeping.runCatchingCancellable
 import com.tuanji.bookkeeping.ui.components.formatAiDraftConfirmToast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+
+/** 同一卡片与会话级批量取消共用互斥锁，消除草稿确认、撤销、编辑与取消的交错竞态。 */
+internal class DraftActionLockRegistry {
+    private val locks = ConcurrentHashMap.newKeySet<String>()
+
+    private fun messageLockKey(sessionId: Long, messageId: Long): String = "draft_${sessionId}_${messageId}"
+    private fun sessionCancelKey(sessionId: Long): String = "cancel_session_${sessionId}"
+
+    fun tryAcquireMessageLock(sessionId: Long, messageId: Long): String? =
+        synchronized(locks) {
+            if (sessionCancelKey(sessionId) in locks) return null
+            val key = messageLockKey(sessionId, messageId)
+            if (locks.add(key)) key else null
+        }
+
+    fun tryAcquireSessionCancelLock(sessionId: Long): String? =
+        synchronized(locks) {
+            val key = sessionCancelKey(sessionId)
+            if (locks.add(key)) key else null
+        }
+
+    fun tryAcquireMessageLocksUnderSession(sessionId: Long, messageIds: List<Long>): List<String>? =
+        synchronized(locks) {
+            val keys = messageIds.distinct().map { messageLockKey(sessionId, it) }
+            if (keys.any { it in locks }) return null
+            locks.addAll(keys)
+            keys
+        }
+
+    fun release(vararg keys: String) = synchronized(locks) {
+        keys.forEach { locks.remove(it) }
+    }
+
+    fun release(keys: Collection<String>) = synchronized(locks) {
+        locks.removeAll(keys.toSet())
+    }
+}
 
 internal class ChatDraftActions(
     private val runtime: LedgerRuntime,
@@ -46,83 +85,105 @@ internal class ChatDraftActions(
     private val review: ReviewActions,
     private val memory: MemoryActions
 ) {
-    private val confirmingDraftKeys = ConcurrentHashMap.newKeySet<String>()
+    private val lockRegistry = DraftActionLockRegistry()
+
+    internal fun tryAcquireMessageLock(sessionId: Long, messageId: Long): String? =
+        lockRegistry.tryAcquireMessageLock(sessionId, messageId)
+
+    internal fun tryAcquireSessionCancelLock(sessionId: Long): String? =
+        lockRegistry.tryAcquireSessionCancelLock(sessionId)
+
+    internal fun tryAcquireMessageLocksUnderSession(sessionId: Long, messageIds: List<Long>): List<String>? =
+        lockRegistry.tryAcquireMessageLocksUnderSession(sessionId, messageIds)
+
+    internal fun releaseLocks(vararg keys: String) = lockRegistry.release(*keys)
+
+    internal fun releaseLocks(keys: Collection<String>) = lockRegistry.release(keys)
 
     /** “这几笔”只针对最近一组。指定笔数时，数量不一致须先澄清。 */
     fun cancelPendingAiDrafts(text: String, sessionId: Long? = sessions.activeSessionId.value) {
         val sid = sessionId ?: return
+        val sessionKey = tryAcquireSessionCancelLock(sid) ?: run {
+            runtime.showToast("草稿正在处理中，请稍候")
+            return
+        }
         runtime.scope.launch {
-            val repo = runtime.awaitRepo() ?: return@launch
-            val messages = repo.getMessagesForSession(sid)
-            var cancelledCount = 0
-            val cards = messages.filter { it.role == ChatRole.ASSISTANT && it.payloadType == ChatPayloadType.DRAFT_TRANSACTIONS }
-            val count = TurnPlanner.cancellationCount(text)
-            val targets = if (count != null || text.contains("这几笔") || text.contains("这些")) cards.takeLast(1) else cards
-            var mismatch = false
-            targets.forEach { message ->
-                val payload = AiDraftPayloadCodec.decode(message.payloadJson) ?: return@forEach
-                if (count != null && payload.drafts.count { !it.saved && !it.cancelled } != count) {
-                    mismatch = true
-                    return@forEach
+            val acquiredMessageKeys = mutableListOf<String>()
+            try {
+                val repo = runtime.awaitRepo() ?: return@launch
+                val messages = repo.getMessagesForSession(sid)
+                val cards = messages.filter { it.role == ChatRole.ASSISTANT && it.payloadType == ChatPayloadType.DRAFT_TRANSACTIONS }
+                val count = TurnPlanner.cancellationCount(text)
+                val targets = if (count != null || text.contains("这几笔") || text.contains("这些")) cards.takeLast(1) else cards
+                val locked = tryAcquireMessageLocksUnderSession(sid, targets.map { it.id })
+                if (locked == null) {
+                    runtime.showToast("有草稿正在确认入账，请稍后再取消")
+                    return@launch
                 }
-                var changed = false
-                val drafts = payload.drafts.map { draft ->
-                    if (!draft.saved && !draft.cancelled) {
-                        changed = true
-                        cancelledCount += 1
-                        draft.copy(cancelled = true, revision = draft.revision + 1)
-                    } else draft
-                }
-                if (changed) {
-                    repo.updateChatMessage(message.copy(payloadJson = AiDraftPayloadCodec.encode(payload.copy(drafts = drafts))))
-                }
-            }
-            val userMessage = AiChatMessageEntity(
-                sessionId = sid,
-                role = ChatRole.USER,
-                content = text,
-                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localOnly = true)),
-                payloadType = ChatPayloadType.TEXT
-            )
-            if (repo.insertChatMessage(userMessage) < 0L) return@launch
-            val reply = if (mismatch) {
-                "最近一组待入账草稿的笔数不一致，请在对应卡片上核对。本次没有取消草稿。"
-            } else if (cancelledCount > 0) {
-                "已取消 $cancelledCount 笔未入账草稿，已入账的账单不受影响。"
-            } else {
-                "当前会话没有可取消的未入账草稿。"
-            }
-            repo.insertChatMessage(
-                AiChatMessageEntity(
+                acquiredMessageKeys += locked
+                val userMessage = AiChatMessageEntity(
                     sessionId = sid,
-                    role = ChatRole.ASSISTANT,
-                    content = reply,
+                    role = ChatRole.USER,
+                    content = text,
                     payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localOnly = true)),
                     payloadType = ChatPayloadType.TEXT
                 )
-            )
-            val epoch = repo.currentLedgerEpoch()
-            if (cancelledCount > 0) sessions.contexts.cancelDrafts(sid, epoch)
-            runtime.showToast(if (cancelledCount > 0) "已取消 $cancelledCount 笔草稿" else reply)
+                val outcome = repo.cancelDraftsWithMessagesInTransaction(
+                    sessionId = sid,
+                    targetMessageIds = targets.map { it.id },
+                    expectedCount = count,
+                    userMessage = userMessage,
+                    assistantReplyFactory = { cancelledCount, mismatch ->
+                        val reply = when {
+                            mismatch -> "最近一组待入账草稿的笔数不一致，请在对应卡片上核对。本次没有取消草稿。"
+                            cancelledCount > 0 -> "已取消 $cancelledCount 笔未入账草稿，已入账的账单不受影响。"
+                            else -> "当前会话没有可取消的未入账草稿。"
+                        }
+                        AiChatMessageEntity(
+                            sessionId = sid,
+                            role = ChatRole.ASSISTANT,
+                            content = reply,
+                            payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(localOnly = true)),
+                            payloadType = ChatPayloadType.TEXT
+                        )
+                    }
+                )
+                if (!outcome.inserted) return@launch
+                val epoch = repo.currentLedgerEpoch()
+                if (outcome.cancelledCount > 0) sessions.contexts.cancelDrafts(sid, epoch)
+                val toastText = when {
+                    outcome.mismatch -> "最近一组待入账草稿的笔数不一致，请在对应卡片上核对。本次没有取消草稿。"
+                    outcome.cancelledCount > 0 -> "已取消 ${outcome.cancelledCount} 笔草稿"
+                    else -> "当前会话没有可取消的未入账草稿。"
+                }
+                runtime.showToast(toastText)
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: Exception) {
+                runtime.showToast("取消草稿失败：${err.message ?: "未知错误"}")
+            } finally {
+                releaseLocks(acquiredMessageKeys + sessionKey)
+            }
         }
     }
 
     /** 卡片上的手工入口只取消当前卡片，避免误伤同一会话里的其他草稿。 */
     fun cancelAiDraftCard(message: AiChatMessageEntity) {
+        val lockKey = tryAcquireMessageLock(message.sessionId, message.id) ?: return
         runtime.scope.launch {
-            val repo = runtime.awaitRepo() ?: return@launch
-            val latest = repo.getMessagesForSession(message.sessionId).firstOrNull { it.id == message.id } ?: return@launch
-            val payload = AiDraftPayloadCodec.decode(latest.payloadJson) ?: return@launch
-            var count = 0
-            val drafts = payload.drafts.map { draft ->
-                if (!draft.saved && !draft.cancelled) {
-                    count += 1
-                    draft.copy(cancelled = true, revision = draft.revision + 1)
-                } else draft
+            try {
+                val repo = runtime.awaitRepo() ?: return@launch
+                val count = repo.cancelDraftCardInTransaction(message)
+                if (count > 0) {
+                    runtime.showToast("已取消 $count 笔草稿")
+                }
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: Exception) {
+                runtime.showToast("取消草稿失败：${err.message ?: "未知错误"}")
+            } finally {
+                releaseLocks(lockKey)
             }
-            if (count == 0) return@launch
-            repo.updateChatMessage(latest.copy(payloadJson = AiDraftPayloadCodec.encode(payload.copy(drafts = drafts))))
-            runtime.showToast("已取消 $count 笔草稿")
         }
     }
 
@@ -135,8 +196,7 @@ internal class ChatDraftActions(
 
     fun confirmAiAssetDraft(message: AiChatMessageEntity, draft: AiAssetDraft) {
         if (draft.saved || draft.cancelled || draft.amountCents <= 0L) return
-        val lockKey = "asset_${message.id}_${draft.draftId}"
-        if (!confirmingDraftKeys.add(lockKey)) return
+        val lockKey = tryAcquireMessageLock(message.sessionId, message.id) ?: return
         runtime.scope.launch {
             try {
                 if (sessions.activeSessionId.value != message.sessionId) return@launch
@@ -170,38 +230,39 @@ internal class ChatDraftActions(
                     note = current.note.trim(),
                     accountLabel = if (isSub) current.accountLabel.trim() else ""
                 )
-                val savedItemId = repo.saveAmortizationItem(entity)
-                var savedTxId: Long? = null
-                if (!isSub && current.alsoRecordTransaction) {
-                    val matchedAcc = current.paymentAccountName.takeIf { it.isNotBlank() }?.let { accName ->
-                        stateNow.paymentAccounts.firstOrNull { it.name == accName }
-                    }
-                    val defaultLedger = stateNow.ledgers.firstOrNull { it.isDefault } ?: stateNow.ledgers.firstOrNull()
-                    val txDraft = TransactionDraft(
-                        draftId = DraftId.random(),
-                        source = DraftSource.AI_TEXT,
-                        status = DraftStatus.CONFIRMED,
-                        occurredAt = TransactionDraftFactory.dateOnlyOf(purchaseMillis),
-                        amountCents = FieldEvidence(current.amountCents, EvidenceSource.USER_EXPLICIT),
-                        rootType = FieldEvidence(DraftRootType.EXPENSE, EvidenceSource.USER_EXPLICIT),
-                        direction = FieldEvidence(Direction.EXPENSE, EvidenceSource.USER_EXPLICIT),
-                        category = FieldEvidence(
-                            matchedCat?.let { CategoryAssignment.Resolved(it.id) }
-                                ?: CategoryAssignment.Pending(DraftRootType.EXPENSE),
-                            EvidenceSource.USER_EXPLICIT
-                        ),
-                        ledgerIds = FieldEvidence(listOfNotNull(defaultLedger?.id), EvidenceSource.USER_EXPLICIT),
-                        merchant = FieldEvidence(current.name.trim(), EvidenceSource.USER_EXPLICIT),
-                        paymentAccountId = FieldEvidence(matchedAcc?.id, EvidenceSource.USER_EXPLICIT),
-                        note = current.note.trim(),
-                        amortizationItemId = savedItemId,
-                        createdByAi = true
-                    )
-                    savedTxId = repo.saveDraft(txDraft)
+                val matchedAcc = current.paymentAccountName.takeIf { it.isNotBlank() }?.let { accName ->
+                    stateNow.paymentAccounts.firstOrNull { it.name == accName }
                 }
-                val updated = current.copy(saved = true, savedItemId = savedItemId, savedTransactionId = savedTxId)
-                repo.updateChatMessage(
-                    latestMsg.copy(payloadJson = AiDraftPayloadCodec.encode(payload.copy(assetDraft = updated)))
+                val defaultLedger = stateNow.ledgers.firstOrNull { it.isDefault } ?: stateNow.ledgers.firstOrNull()
+                repo.confirmAssetDraftInTransaction(
+                    message = latestMsg,
+                    draftId = current.draftId,
+                    entity = entity,
+                    transactionDraftFactory = { savedItemId ->
+                        if (!isSub && current.alsoRecordTransaction) {
+                            TransactionDraft(
+                                draftId = DraftId.random(),
+                                source = DraftSource.AI_TEXT,
+                                status = DraftStatus.CONFIRMED,
+                                occurredAt = TransactionDraftFactory.dateOnlyOf(purchaseMillis),
+                                amountCents = FieldEvidence(current.amountCents, EvidenceSource.USER_EXPLICIT),
+                                rootType = FieldEvidence(DraftRootType.EXPENSE, EvidenceSource.USER_EXPLICIT),
+                                direction = FieldEvidence(Direction.EXPENSE, EvidenceSource.USER_EXPLICIT),
+                                category = FieldEvidence(
+                                    matchedCat?.let { CategoryAssignment.Resolved(it.id) }
+                                        ?: CategoryAssignment.Pending(DraftRootType.EXPENSE),
+                                    EvidenceSource.USER_EXPLICIT
+                                ),
+                                ledgerIds = FieldEvidence(listOfNotNull(defaultLedger?.id), EvidenceSource.USER_EXPLICIT),
+                                merchant = FieldEvidence(current.name.trim(), EvidenceSource.USER_EXPLICIT),
+                                paymentAccountId = FieldEvidence(matchedAcc?.id, EvidenceSource.USER_EXPLICIT),
+                                note = current.note.trim(),
+                                amortizationItemId = savedItemId,
+                                createdByAi = true,
+                                sourceDraftId = "asset_draft:${latestMsg.id}:${current.draftId}"
+                            )
+                        } else null
+                    }
                 )
                 runtime.showToast(if (isSub) "已记入订阅列表 ✅" else "已记入物品并关联支出 ✅")
             } catch (err: CancellationException) {
@@ -209,48 +270,46 @@ internal class ChatDraftActions(
             } catch (err: Exception) {
                 runtime.showToast("记入失败：${err.message ?: "未知错误"}")
             } finally {
-                confirmingDraftKeys.remove(lockKey)
+                releaseLocks(lockKey)
             }
         }
     }
 
     fun cancelAiAssetDraft(message: AiChatMessageEntity, draft: AiAssetDraft) {
         if (draft.saved || draft.cancelled) return
+        val lockKey = tryAcquireMessageLock(message.sessionId, message.id) ?: return
         runtime.scope.launch {
-            val repo = runtime.awaitRepo() ?: return@launch
-            val latestMsg = uiState.value.activeChatMessages.firstOrNull { it.id == message.id } ?: message
-            val payload = AiDraftPayloadCodec.decode(latestMsg.payloadJson) ?: return@launch
-            val current = payload.assetDraft?.takeIf { it.draftId == draft.draftId } ?: return@launch
-            if (current.saved || current.cancelled) return@launch
-            repo.updateChatMessage(
-                latestMsg.copy(payloadJson = AiDraftPayloadCodec.encode(payload.copy(assetDraft = current.copy(cancelled = true))))
-            )
-            runtime.showToast("已取消草稿")
+            try {
+                val repo = runtime.awaitRepo() ?: return@launch
+                if (repo.cancelAssetDraftInTransaction(message, draft.draftId)) {
+                    runtime.showToast("已取消草稿")
+                }
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: Exception) {
+                runtime.showToast("取消草稿失败：${err.message ?: "未知错误"}")
+            } finally {
+                releaseLocks(lockKey)
+            }
         }
     }
 
     fun undoAiAssetDraft(message: AiChatMessageEntity, draft: AiAssetDraft) {
         if (!draft.saved) return
+        val lockKey = tryAcquireMessageLock(message.sessionId, message.id) ?: return
         runtime.scope.launch {
-            val repo = runtime.awaitRepo() ?: return@launch
-            val latestMsg = uiState.value.activeChatMessages.firstOrNull { it.id == message.id } ?: message
-            val payload = AiDraftPayloadCodec.decode(latestMsg.payloadJson) ?: return@launch
-            val current = payload.assetDraft?.takeIf { it.draftId == draft.draftId && it.saved } ?: return@launch
-            runCatchingCancellable {
-                current.savedItemId?.let { id ->
-                    repo.getAmortizationItemById(id)?.let { repo.deleteAmortizationItem(it) }
+            try {
+                val repo = runtime.awaitRepo() ?: return@launch
+                if (sessions.activeSessionId.value != message.sessionId) return@launch
+                runCatchingCancellable {
+                    repo.undoAssetDraftInTransaction(message, draft.draftId)
+                }.onSuccess {
+                    runtime.showToast("已撤销记入")
+                }.onFailure { err ->
+                    runtime.showToast("撤销失败：${err.message ?: "未知错误"}")
                 }
-                current.savedTransactionId?.let { txId ->
-                    repo.getTransactionById(txId)?.let { repo.deleteTransaction(it) }
-                }
-                val reverted = current.copy(saved = false, savedItemId = null, savedTransactionId = null)
-                repo.updateChatMessage(
-                    latestMsg.copy(payloadJson = AiDraftPayloadCodec.encode(payload.copy(assetDraft = reverted)))
-                )
-            }.onSuccess {
-                runtime.showToast("已撤销记入")
-            }.onFailure { err ->
-                runtime.showToast("撤销失败：${err.message ?: "未知错误"}")
+            } finally {
+                releaseLocks(lockKey)
             }
         }
     }
@@ -261,18 +320,23 @@ internal class ChatDraftActions(
             return done(false)
         }
         if (draft.saved || draft.amountYuan <= 0.0) return done(false)
-        // 同一消息的“单笔确认”与“一键全部入账”共用一把锁，避免并发重复入账
-        val lockKey = "msg_${message.id}"
-        if (!confirmingDraftKeys.add(lockKey)) return done(false)
+        // 同一消息的“单笔确认”“一键全部入账”“取消”“撤销”共用一把互斥锁，避免并发竞态。
+        val lockKey = tryAcquireMessageLock(message.sessionId, message.id) ?: return done(false)
         runtime.scope.launch {
             var saved = false
+            var boundRepo: com.tuanji.bookkeeping.data.repository.BookkeepingRepository? = null
+            var targetDraftId = draft.draftId
             try {
                 if (sessions.activeSessionId.value != message.sessionId) return@launch
                 val repo = runtime.awaitRepo() ?: return@launch
-                val latestMsg = uiState.value.activeChatMessages.firstOrNull { it.id == message.id } ?: message
+                boundRepo = repo
+                val latestMsg = repo.getMessagesForSession(message.sessionId).firstOrNull { it.id == message.id }
+                    ?: uiState.value.activeChatMessages.firstOrNull { it.id == message.id }
+                    ?: message
                 val currentPayload = AiDraftPayloadCodec.decode(latestMsg.payloadJson)
                 val currentDraft = currentPayload?.drafts?.firstOrNull { it.draftId == draft.draftId }
                 val latestDraft = draft.forConfirmation(currentDraft)
+                targetDraftId = latestDraft.draftId
                 // 旧版本请求拒绝覆盖新草稿（T02/A05）
                 if (currentDraft != null && latestDraft.revision < currentDraft.revision) {
                     runtime.showToast("草稿已更新，请重新确认")
@@ -281,20 +345,16 @@ internal class ChatDraftActions(
                 if (latestDraft.saved || latestDraft.cancelled || latestDraft.amountYuan <= 0.0) return@launch
                 if (currentDraft != null && (currentDraft.saved || currentDraft.cancelled)) return@launch
                 val stateNow = uiState.value
-                val booked = DraftBookingService.bookSingle(
-                    repo = repo,
-                    catalog = currentDraftCatalog(stateNow),
-                    draft = latestDraft,
-                    onAccountUsed = { themePrefs.setLastPaymentAccountId(it) }
+                val catalog = currentDraftCatalog(stateNow)
+                val transactionDraft = TransactionDraftFactory.fromAi(latestDraft, catalog)
+                val confirmed = repo.confirmChatDraftInTransaction(
+                    message = latestMsg,
+                    proposedDraft = latestDraft,
+                    transactionDraft = transactionDraft,
+                    learning = LearningOptions(origin = EvidenceOrigin.MODEL_BACKFILL)
                 )
-                val savedTx = booked.savedTransaction ?: return@launch
-                if (currentPayload != null) {
-                    val updatedDrafts = currentPayload.drafts.map {
-                        if (it.draftId == latestDraft.draftId) booked.bookedDraft else it
-                    }
-                    repo.updateChatMessage(
-                        latestMsg.copy(payloadJson = AiDraftPayloadCodec.encode(currentPayload.copy(drafts = updatedDrafts)))
-                    )
+                transactionDraft.paymentAccountId.value?.let {
+                    runCatchingCancellable { themePrefs.setLastPaymentAccountId(it) }
                 }
                 saved = true
                 sessions.contexts.markSaved(latestMsg.sessionId, latestDraft.draftId)
@@ -303,21 +363,33 @@ internal class ChatDraftActions(
                         repo = repo,
                         confirmedEntries = listOf(
                             ReconciliationAdapters.fromTransaction(
-                                tx = savedTx,
+                                tx = confirmed.savedTransaction,
                                 categoryNames = stateNow.allCategories.associate { it.id to it.name },
                                 accountNames = stateNow.allPaymentAccounts.associate { it.id to it.name }
                             )
                         ),
-                        epoch = booked.epoch
+                        epoch = confirmed.epoch
                     )
                 }.getOrDefault(0)
                 runtime.showToast(if (merged > 0) "已记入账本 ✅，并合并 $merged 条重复候选" else "已记入账本 ✅")
             } catch (err: CancellationException) {
                 throw err
             } catch (err: Exception) {
-                runtime.showToast("入账失败：${err.message ?: "未知错误"}")
+                // 异常时幂等回读：若账单已按 sourceDraftId 落库则同步卡片状态，避免已入账仍可重复确认。
+                val recovered = boundRepo?.let { repo ->
+                    runCatchingCancellable {
+                        repo.reconcileSavedDraftCardIfPersisted(message, targetDraftId)
+                    }.getOrNull()
+                }
+                if (recovered != null) {
+                    saved = true
+                    sessions.contexts.markSaved(message.sessionId, targetDraftId)
+                    runtime.showToast("已记入账本 ✅")
+                } else {
+                    runtime.showToast("入账失败：${err.message ?: "未知错误"}")
+                }
             } finally {
-                confirmingDraftKeys.remove(lockKey)
+                releaseLocks(lockKey)
                 done(saved)
             }
         }
@@ -328,8 +400,7 @@ internal class ChatDraftActions(
     }
 
     internal fun applyAiBatch(message: AiChatMessageEntity, plan: BatchEditPlan?) {
-        val lockKey = "msg_${message.id}"
-        if (!confirmingDraftKeys.add(lockKey)) return
+        val lockKey = tryAcquireMessageLock(message.sessionId, message.id) ?: return
         runtime.scope.launch {
             try {
                 val repo = runtime.awaitRepo() ?: return@launch
@@ -375,13 +446,14 @@ internal class ChatDraftActions(
             } catch (err: Exception) {
                 runtime.showToast("入账失败：${err.message ?: "未知错误"}")
             } finally {
-                confirmingDraftKeys.remove(lockKey)
+                releaseLocks(lockKey)
             }
         }
     }
 
     fun undoAiDraft(message: AiChatMessageEntity, draft: AiTransactionDraft) {
         if (!draft.saved || draft.savedTransactionId == null) return
+        val lockKey = tryAcquireMessageLock(message.sessionId, message.id) ?: return
         runtime.scope.launch {
             try {
                 val repo = runtime.awaitRepo() ?: return@launch
@@ -395,6 +467,8 @@ internal class ChatDraftActions(
                 throw err
             } catch (err: Exception) {
                 runtime.showToast("撤销失败：${err.message ?: "未知错误"}")
+            } finally {
+                releaseLocks(lockKey)
             }
         }
     }
@@ -408,46 +482,51 @@ internal class ChatDraftActions(
     )
 
     fun updateAiDraftInMessage(message: AiChatMessageEntity, updatedDraft: AiTransactionDraft, done: (Boolean) -> Unit) {
+        val lockKey = tryAcquireMessageLock(message.sessionId, message.id) ?: return done(false)
         runtime.scope.launch {
-            val repo = runtime.awaitRepo() ?: return@launch done(false)
-            if (sessions.activeSessionId.value != message.sessionId) return@launch done(false)
-            val stateNow = uiState.value
-            val latestMsg = stateNow.activeChatMessages.firstOrNull { it.id == message.id } ?: message
-            val existingDraft = AiDraftPayloadCodec.findDraft(latestMsg.payloadJson, updatedDraft.draftId)
-            val reconciledDraft = updatedDraft.reconcileEditedIds(existingDraft)
-            val catalog = currentDraftCatalog(stateNow)
-            val mirror = runCatchingCancellable { repo.editChatDraft(message, reconciledDraft, catalog) }
-                .getOrElse {
-                    runtime.showToast(it.message ?: "账单更新失败")
-                    return@launch done(false)
-                }
-            done(true)
-            if (mirror.saved) {
-                runtime.showToast("已更新该笔入账账单")
-                val uid = mirror.savedStableUid
-                if (uid != null && existingDraft?.categoryName != mirror.categoryName && mirror.merchant.isNotBlank()) {
-                    val suggestion = categorySuggestion(uid, repo.getMemorySettings(),
-                        repo.getAllMemoryEvidence(), repo.getAllMemoryRules())
-                    val category = stateNow.categories.firstOrNull { it.id == suggestion?.targetValue }
-                    if (suggestion != null && category != null) {
-                        val epoch = repo.currentLedgerEpoch()
-                        runtime.showUndoToast("以后把「${mirror.merchant}」记到「${category.name}」吗？", "记住") {
-                            runtime.scope.launch {
-                                if (epoch == repo.currentLedgerEpoch() && categorySuggestion(uid, repo.getMemorySettings(),
-                                        repo.getAllMemoryEvidence(), repo.getAllMemoryRules()) == suggestion)
-                                    memory.saveMemoryRule(suggestion)
-                                else runtime.showToast("账单或习惯已变化，请重新核对")
+            try {
+                val repo = runtime.awaitRepo() ?: return@launch done(false)
+                if (sessions.activeSessionId.value != message.sessionId) return@launch done(false)
+                val stateNow = uiState.value
+                val latestMsg = stateNow.activeChatMessages.firstOrNull { it.id == message.id } ?: message
+                val existingDraft = AiDraftPayloadCodec.findDraft(latestMsg.payloadJson, updatedDraft.draftId)
+                val reconciledDraft = updatedDraft.reconcileEditedIds(existingDraft)
+                val catalog = currentDraftCatalog(stateNow)
+                val mirror = runCatchingCancellable { repo.editChatDraft(message, reconciledDraft, catalog) }
+                    .getOrElse {
+                        runtime.showToast(it.message ?: "账单更新失败")
+                        return@launch done(false)
+                    }
+                done(true)
+                if (mirror.saved) {
+                    runtime.showToast("已更新该笔入账账单")
+                    val uid = mirror.savedStableUid
+                    if (uid != null && existingDraft?.categoryName != mirror.categoryName && mirror.merchant.isNotBlank()) {
+                        val suggestion = categorySuggestion(uid, repo.getMemorySettings(),
+                            repo.getAllMemoryEvidence(), repo.getAllMemoryRules())
+                        val category = stateNow.categories.firstOrNull { it.id == suggestion?.targetValue }
+                        if (suggestion != null && category != null) {
+                            val epoch = repo.currentLedgerEpoch()
+                            runtime.showUndoToast("以后把「${mirror.merchant}」记到「${category.name}」吗？", "记住") {
+                                runtime.scope.launch {
+                                    if (epoch == repo.currentLedgerEpoch() && categorySuggestion(uid, repo.getMemorySettings(),
+                                            repo.getAllMemoryEvidence(), repo.getAllMemoryRules()) == suggestion)
+                                        memory.saveMemoryRule(suggestion)
+                                    else runtime.showToast("账单或习惯已变化，请重新核对")
+                                }
                             }
                         }
                     }
                 }
-            }
-            sessions.contexts.updateDraft(message.sessionId, mirror.draftId) {
-                it.copy(
-                    activeDraft = LocalConversation.toDialogueDraft(mirror),
-                    activeDraftSaved = mirror.saved,
-                    awaitingAccountCandidates = emptyList()
-                )
+                sessions.contexts.updateDraft(message.sessionId, mirror.draftId) {
+                    it.copy(
+                        activeDraft = LocalConversation.toDialogueDraft(mirror),
+                        activeDraftSaved = mirror.saved,
+                        awaitingAccountCandidates = emptyList()
+                    )
+                }
+            } finally {
+                releaseLocks(lockKey)
             }
         }
     }

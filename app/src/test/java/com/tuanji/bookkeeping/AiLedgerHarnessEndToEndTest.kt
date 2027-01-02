@@ -881,13 +881,39 @@ class AiLedgerHarnessEndToEndTest {
             )
             assertNotEquals("已配置在线模型时域外请求也交给模型按系统指令拒答: $prompt", ChatTurnRoute.LOCAL_ONLY, onlineRoute)
 
+            val localOnlyMeta = AiMessageCodec.encodeTextMeta(
+                com.tuanji.bookkeeping.ai.AiTextMessagePayload(localOnly = true)
+            )
             val history = AiChatHistoryFilter.buildOnlineHistory(
                 listOf(
-                    AiChatMessageEntity(id = 1, sessionId = 1L, role = ChatRole.USER, content = prompt, payloadType = ChatPayloadType.TEXT),
-                    AiChatMessageEntity(id = 2, sessionId = 1L, role = ChatRole.ASSISTANT, content = pre.reply, payloadType = ChatPayloadType.TEXT)
+                    AiChatMessageEntity(
+                        id = 1,
+                        sessionId = 1L,
+                        role = ChatRole.USER,
+                        content = prompt,
+                        payloadType = ChatPayloadType.TEXT,
+                        payloadJson = localOnlyMeta
+                    ),
+                    AiChatMessageEntity(
+                        id = 2,
+                        sessionId = 1L,
+                        role = ChatRole.ASSISTANT,
+                        content = pre.reply,
+                        payloadType = ChatPayloadType.TEXT,
+                        payloadJson = localOnlyMeta
+                    )
                 )
             )
-            assertTrue("域外拦截轮次不应进入后续在线历史: $prompt", history.isEmpty())
+            assertTrue("离线域外拦截轮次（localOnly=true）不应进入后续在线历史: $prompt", history.isEmpty())
+
+            // 在线放行对话（未标记 localOnly）不应被历史过滤器剪断
+            val onlineHistory = AiChatHistoryFilter.buildOnlineHistory(
+                listOf(
+                    AiChatMessageEntity(id = 3, sessionId = 1L, role = ChatRole.USER, content = prompt, payloadType = ChatPayloadType.TEXT),
+                    AiChatMessageEntity(id = 4, sessionId = 1L, role = ChatRole.ASSISTANT, content = "清欢智记仅支持记账与账本管理。", payloadType = ChatPayloadType.TEXT)
+                )
+            )
+            assertEquals("在线模式放行的对话不应被历史过滤器剪断: $prompt", 2, onlineHistory.size)
         }
 
         // 正常记账与账本管理绝不被误杀
