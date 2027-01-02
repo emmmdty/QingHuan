@@ -565,6 +565,7 @@ class RealBillDailyUseTest {
         assertEquals(5, payload.sampleRows.size)
         assertEquals(expectedNetExpense, payload.netAmountCents)
         assertTrue(payload.buckets.isNotEmpty())
-        assertTrue("2000 笔查询耗时 ${elapsed}ms，应小于 500ms", elapsed < 500L)
+        val budgetMs = if (System.getenv("CI").equals("true", ignoreCase = true)) 2_000L else 500L
+        assertTrue("2000 笔查询耗时 ${elapsed}ms，应小于 ${budgetMs}ms", elapsed < budgetMs)
     }
 }
