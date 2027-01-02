@@ -1567,7 +1567,7 @@ class AiLedgerHarnessEndToEndTest {
                 category = AiProviderCategory.CUSTOM,
                 protocol = AiProtocol.OPENAI_COMPATIBLE,
                 baseUrl = "http://127.0.0.1:${server.localPort}/v1",
-                apiKey = "sk-loopback-review",
+                apiKey = "test",
                 modelId = "mock-review",
                 isActive = true
             )
@@ -1691,7 +1691,7 @@ class AiLedgerHarnessEndToEndTest {
                 category = AiProviderCategory.CUSTOM,
                 protocol = AiProtocol.OPENAI_COMPATIBLE,
                 baseUrl = "http://127.0.0.1:${server.localPort}/v1",
-                apiKey = "sk-loopback-focused",
+                apiKey = "test",
                 modelId = "mock-focused",
                 isActive = true
             )

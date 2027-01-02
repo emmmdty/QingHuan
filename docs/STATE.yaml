@@ -7,8 +7,8 @@ app:
   ai_name: "清欢智记"
   package: "com.tuanji.bookkeeping"
   modules: [":app", ":core:model", ":core:domain", ":engine:bookkeeping", ":engine:memory"]
-  versionCode: 7
-  versionName: "2.4.0"
+  versionCode: 8
+  versionName: "2.5.0"
   minSdk: 26
   targetSdk: 37
   compileSdk: 37
@@ -28,11 +28,11 @@ themes:
   - "青碧琉璃 (QINGBI_GLASS, 流体琉璃：青碧流光/白玉磨砂/琉璃云纹玉璧/圆帽光环图)"
 
 handoff:
-  topic: "清欢账本 v2.4.0 后续候选（W1–W5 联合审计修复完成）。覆盖：数据不变量与执行器幂等（W1）、在线智记路由/多轮上下文/草稿原子事务（W2）、数据库恢复判定/并发任务/取消安全/R19 门禁与基线清理（W3）、Room v8→v9 索引与大账本查账/状态流优化（W4）、Android 17 后台前台服务与复盘单次 HTTP 热修及全量联调验收（W5）。"
-  verified: "2027-01-02 W1–W5 全量验收通过。R01–R19 规则与反例 0 错误，v7 原型 192 项校验通过且工作树干净，全模块 902 项 JVM 单测 0 失败，lintDebug 0 新增问题（基线 12→10 项）。shizhang-emu（Android 17, 4GB）全量仪器化测试 137/137 通过（含 Room 1..8→9 迁移与 4 条新索引、ChatGenerationTest 7/7、ChatImagePrivacyTest 3/3、V7LayoutTest 40/40、BackupRoundtrip 8/8、Accessibility 17/17）。OpenCode Go 真实模型全量通过：deepseek-v4.1-flash（基础 38/38、工具 17/17）、hy4-flash（基础 38/38、工具 17/17）。W1/W2/W3/W4 均已通过无头 Codex 独立验收。"
+  topic: "清欢账本 v2.5.0 发布就绪（versionCode 8，W1–W5 联合审计修复与精简展示版 README 完成）。覆盖：数据不变量与执行器幂等（W1）、在线智记路由/多轮上下文/草稿原子事务（W2）、数据库恢复判定/并发任务/取消安全/R19 门禁与基线清理（W3）、Room v8→v9 索引与大账本查账/状态流优化（W4）、Android 17 后台前台服务与复盘单次 HTTP 热修及全量联调验收（W5）。"
+  verified: "2027-01-02 v2.5.0 全量验收通过。R01–R19 规则与反例 0 错误，公开数据脱敏校验通过，v7 原型 192 项校验通过且工作树干净，全模块 902 项 JVM 单测 0 失败，lintDebug 0 新增问题（基线 12→10 项），lintVitalRelease 0 错误。shizhang-emu（Android 17, 4GB）全量仪器化测试 137/137 通过（含 Room 1..8→9 迁移与 4 条新索引、ChatGenerationTest 7/7、ChatImagePrivacyTest 3/3、V7LayoutTest 40/40、BackupRoundtrip 8/8、Accessibility 17/17）。OpenCode Go 真实模型全量通过：deepseek-v4.1-flash（基础 38/38、工具 17/17）、hy4-flash（基础 38/38、工具 17/17）。真机已用 Qinghuan/Release 同签名包（SHA-256 6D8066387923238634CEA217EF4023EC3E39233BB87AC282C682DDDC9EA3DDEF）通过 install -r 从 2.4.0 覆盖升级至 2.5.0（versionCode 8），冷启动与前后台切换正常无异常。W1–W5 均已通过无头 Codex 独立验收。"
   fixture_boundary: "历史标签 v2.4.0 源码仍含旧测试夹具，禁止外发历史样本。合成清单与发送前校验仅适用于当前候选快照。"
-  pending: "DeepSeek 官方路径仍缺少 DEEPSEEK_API_KEY，未宣称该路径通过。模拟器 device_smoke.ps1 需待 adb 就绪后单独补跑。真机实测尚未执行，需由用户逐次确认真机序列号与授权后再操作（遵循严禁卸载/清数据、不写用户真实数据规则）。21 个超千行大文件的纯结构拆分留作后续独立重构窗口。"
-  branch_state: "公开 PR #10、#11、#12 已合并到 main。Release 已发布于 https://github.com/emmmdty/QingHuan/releases/tag/v2.4.0，正式 APK SHA-256 为 91F31A03968B1460F4983D776D10B6171168D2AD4206C77676E46B0A2A980DF1。"
+  pending: "DeepSeek 官方路径仍缺少 DEEPSEEK_API_KEY，未宣称该路径通过。21 个超千行大文件的纯结构拆分留作后续独立重构窗口。对真机的临时升级验证授权不延用到后续任务。"
+  branch_state: "v2.5.0 准备经 PR 通过 GitHub verify 门禁合并到 main 并发布 Tag v2.5.0；同签名正式 APK（QingHuan-v2.5.0-arm64-v8a.apk）SHA-256 为 6D8066387923238634CEA217EF4023EC3E39233BB87AC282C682DDDC9EA3DDEF。"
   product: "docs/design.md"
   governance: "docs/agent-governance.yaml"
   user_confirmed_decisions:

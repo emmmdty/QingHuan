@@ -38,7 +38,7 @@ class W3StabilityAndSecurityTest {
         category = AiProviderCategory.CUSTOM,
         protocol = AiProtocol.OPENAI_COMPATIBLE,
         baseUrl = "http://127.0.0.1:$port/v1",
-        apiKey = "sk-local-test-123456",
+        apiKey = "test",
         modelId = "fake-model",
         isActive = true,
         isEnabled = true,
