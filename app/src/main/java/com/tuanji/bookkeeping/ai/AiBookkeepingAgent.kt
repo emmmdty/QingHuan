@@ -80,6 +80,24 @@ object AiChatHistoryFilter {
         "RUN_SELF_CHECK",
         "RECONCILE"
     )
+    private val internalReceiptFieldRegex = Regex(
+        """[,，;；\s]*["']?(?:rowDigest|expectedRowDigest|operationId|undoTokens?)["']?\s*[:=]\s*(?:\[[^\]]*\]|"[^"]*"|'[^']*'|[^\s,，;；}）)\]]+)"""
+    )
+    private val internalGeneratedTokenRegex = Regex(
+        """\b(?:op_s\d+_[0-9a-zA-Z_-]+|op_(?:confirm|undo|refund|query|del|bulk|upd|purge|selfcheck|cp|cat|tpl|rec|snap|item|ev)_[0-9a-fA-F-]+|undo_[0-9a-zA-F-]+)\b"""
+    )
+
+    internal fun sanitizeAssistantHistoryText(content: String): String {
+        if (content.isBlank()) return content
+        val stripped = internalReceiptFieldRegex.replace(content, "")
+            .let { internalGeneratedTokenRegex.replace(it, "") }
+            .replace(Regex("""\(\s*[,，;；\s]*\)|（\s*[,，;；\s]*）|\{\s*[,，;；\s]*\}"""), "")
+            .replace(Regex("""([（(\[{])\s*[,，;；]+"""), "$1")
+            .replace(Regex("""[,，;；]+\s*([）)\]}])"""), "$1")
+            .replace(Regex("""[ \t]{2,}"""), " ")
+            .trim()
+        return stripped
+    }
 
     fun buildOnlineHistory(messages: List<AiChatMessageEntity>, maxTurns: Int = 6): List<LlmHistoryTurn> {
         if (messages.isEmpty()) return emptyList()
@@ -97,11 +115,14 @@ object AiChatHistoryFilter {
                 meta.memoryAction == null &&
                 !meta.localOnly &&
                 !meta.localQuery &&
+                !meta.document &&
+                !meta.contextReset &&
                 meta.appAction == null &&
                 (meta.onlineReadOnly || (meta.usage != null && meta.harnessReceipt?.tool in READ_ONLY_HARNESS_TOOLS))
             val localReply = msg.role == ChatRole.ASSISTANT && msg.payloadType == ChatPayloadType.TEXT &&
                 meta?.let {
-                    it.memoryAction != null || it.localOnly || it.localQuery || it.harnessReceipt != null || it.appAction != null
+                    it.memoryAction != null || it.localOnly || it.localQuery || it.document || it.contextReset ||
+                        it.harnessReceipt != null || it.appAction != null
                 } == true
             if (isOnlineReadOnlyTool) {
                 // 同任务的在线只读工具查询保留可见问答文本（不含回执、rowDigest 或个人记忆），支持多轮选单、追问与退款承接。
@@ -124,8 +145,9 @@ object AiChatHistoryFilter {
             .takeLast(maxTurns)
             .map { msg ->
                 val role = if (msg.role == ChatRole.USER) "user" else "assistant"
-                // 草稿载荷含本机预填、内部标识和用量，历史授权仅发送可见对话。
-                LlmHistoryTurn(role, msg.content)
+                // 草稿载荷含本机预填、内部标识和用量，历史授权仅发送可见对话；助手文本剥离误回显的内部回执字段。
+                val text = if (msg.role == ChatRole.ASSISTANT) sanitizeAssistantHistoryText(msg.content) else msg.content
+                LlmHistoryTurn(role, text)
             }
     }
 }

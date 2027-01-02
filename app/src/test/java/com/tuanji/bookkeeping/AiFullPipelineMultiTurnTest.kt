@@ -626,7 +626,7 @@ class AiFullPipelineMultiTurnTest {
             assertTrue("礼貌写请求应命中 Harness 路由: $text", AiLedgerHarnessBridge.isHarnessIntent(text, hasPendingDraft = false))
         }
 
-        // 纯询问与明确禁止必须拒绝写操作
+        // 纯询问与明确禁止必须拒绝写操作（且强禁止优先于退款/选单放行）
         val shouldReject = listOf(
             "怎么删账单？",
             "能不能删除账单？",
@@ -634,11 +634,18 @@ class AiFullPipelineMultiTurnTest {
             "请勿修改",
             "不要删",
             "不要把这笔删了",
-            "这笔删了吗？"
+            "这笔删了吗？",
+            "不要退款",
+            "请勿退",
+            "不要选第一笔",
+            "不要选择账单 tx-autodl-100"
         )
         for (text in shouldReject) {
             assertFalse("纯询问或禁止修改必须拒绝写操作: $text", AiLedgerHarnessBridge.requestsChange(text))
         }
+        // 合法选单与退款带“别记成收入”保护子句仍正常通过
+        assertTrue(AiLedgerHarnessBridge.requestsChange("选择账单 tx-autodl-100（2026-04-01 算力云服务商A ¥100），请继续执行刚才的操作。"))
+        assertTrue(AiLedgerHarnessBridge.requestsChange("青松小馆给我退了五块，冲原来那笔，别记成收入"))
 
         // 上一轮助手列出候选/追问后，用户简短指代（“第一笔”、“35元那笔”）允许继续执行写操作
         val clarifyHistory = listOf(
@@ -649,6 +656,7 @@ class AiFullPipelineMultiTurnTest {
         assertTrue(AiLedgerHarnessBridge.requestsChange("35元那笔", clarifyHistory))
         assertFalse(AiLedgerHarnessBridge.requestsChange("第一笔", emptyList()))
         assertFalse(AiLedgerHarnessBridge.requestsChange("不要删", clarifyHistory))
+        assertFalse(AiLedgerHarnessBridge.requestsChange("不要选第一笔", clarifyHistory))
 
         // 端到端验证：礼貌写请求在在线工具回路中能真实删除单笔账单，且客户端自动派生 operationId
         val gw = dirtyGateway()
@@ -849,5 +857,43 @@ class AiFullPipelineMultiTurnTest {
         assertEquals("当前账户有：微信零钱。", history[1].text)
         assertEquals("账本自检通过，无异常。", history[3].text)
         assertTrue("历史文本绝不泄露 operationId 或回执 JSON", history.none { it.text.contains("op-secret-digest") || it.text.contains("rowDigest") })
+
+        // P1-2: document=true / contextReset=true 即使误带 onlineReadOnly=true 也必须排除；且剥离助手正文回显的内部标识
+        val docAndResetTranscript = listOf(
+            AiChatMessageEntity(id = 10, sessionId = 415L, role = ChatRole.USER, content = "旧轮次消息", payloadType = ChatPayloadType.TEXT),
+            AiChatMessageEntity(
+                id = 11,
+                sessionId = 415L,
+                role = ChatRole.ASSISTANT,
+                content = "已清空上下文",
+                payloadType = ChatPayloadType.TEXT,
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(onlineReadOnly = true, contextReset = true))
+            ),
+            AiChatMessageEntity(id = 12, sessionId = 415L, role = ChatRole.USER, content = "解析账单文件", payloadType = ChatPayloadType.TEXT),
+            AiChatMessageEntity(
+                id = 13,
+                sessionId = 415L,
+                role = ChatRole.ASSISTANT,
+                content = "文件结果不应进入后续历史",
+                payloadType = ChatPayloadType.TEXT,
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(onlineReadOnly = true, document = true))
+            ),
+            AiChatMessageEntity(id = 14, sessionId = 415L, role = ChatRole.USER, content = "查一下星巴克", payloadType = ChatPayloadType.TEXT),
+            AiChatMessageEntity(
+                id = 15,
+                sessionId = 415L,
+                role = ChatRole.ASSISTANT,
+                content = "查到星巴克 ¥32（tx-starbucks，rowDigest: sha256_secret99，operationId=op_s415_abc_1，undoToken=\"undo_999\"）。",
+                payloadType = ChatPayloadType.TEXT,
+                payloadJson = AiMessageCodec.encodeTextMeta(AiTextMessagePayload(onlineReadOnly = true))
+            )
+        )
+        val filtered = AiChatHistoryFilter.buildOnlineHistory(docAndResetTranscript)
+        assertEquals(2, filtered.size)
+        assertEquals("查一下星巴克", filtered[0].text)
+        assertTrue("正常摘要与 stableId 应保留: ${filtered[1].text}", filtered[1].text.contains("tx-starbucks") && filtered[1].text.contains("星巴克"))
+        assertFalse("rowDigest 必须剥离: ${filtered[1].text}", filtered[1].text.contains("rowDigest") || filtered[1].text.contains("sha256_secret99"))
+        assertFalse("operationId 必须剥离: ${filtered[1].text}", filtered[1].text.contains("operationId") || filtered[1].text.contains("op_s415_abc_1"))
+        assertFalse("undoToken 必须剥离: ${filtered[1].text}", filtered[1].text.contains("undoToken") || filtered[1].text.contains("undo_999"))
     }
 }

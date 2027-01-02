@@ -40,40 +40,70 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
-/** 同一卡片与会话级批量取消共用互斥锁，消除草稿确认、撤销、编辑与取消的交错竞态。 */
+/** 同一卡片与会话级批量取消共用双向互斥锁，消除草稿确认、撤销、编辑与取消的交错竞态。 */
 internal class DraftActionLockRegistry {
-    private val locks = ConcurrentHashMap.newKeySet<String>()
+    private class SessionLockState(
+        var sessionCancelHeld: Boolean = false,
+        val activeMessageIds: MutableSet<Long> = mutableSetOf()
+    )
+
+    private val guard = Any()
+    private val states = HashMap<Long, SessionLockState>()
+    private val heldTokens = HashMap<String, Pair<Long, Long?>>()
 
     private fun messageLockKey(sessionId: Long, messageId: Long): String = "draft_${sessionId}_${messageId}"
     private fun sessionCancelKey(sessionId: Long): String = "cancel_session_${sessionId}"
 
     fun tryAcquireMessageLock(sessionId: Long, messageId: Long): String? =
-        synchronized(locks) {
-            if (sessionCancelKey(sessionId) in locks) return null
+        synchronized(guard) {
+            val state = states.getOrPut(sessionId) { SessionLockState() }
+            if (state.sessionCancelHeld || messageId in state.activeMessageIds) return null
+            state.activeMessageIds.add(messageId)
             val key = messageLockKey(sessionId, messageId)
-            if (locks.add(key)) key else null
+            heldTokens[key] = sessionId to messageId
+            key
         }
 
     fun tryAcquireSessionCancelLock(sessionId: Long): String? =
-        synchronized(locks) {
+        synchronized(guard) {
+            val state = states.getOrPut(sessionId) { SessionLockState() }
+            if (state.sessionCancelHeld || state.activeMessageIds.isNotEmpty()) return null
+            state.sessionCancelHeld = true
             val key = sessionCancelKey(sessionId)
-            if (locks.add(key)) key else null
+            heldTokens[key] = sessionId to null
+            key
         }
 
     fun tryAcquireMessageLocksUnderSession(sessionId: Long, messageIds: List<Long>): List<String>? =
-        synchronized(locks) {
-            val keys = messageIds.distinct().map { messageLockKey(sessionId, it) }
-            if (keys.any { it in locks }) return null
-            locks.addAll(keys)
-            keys
+        synchronized(guard) {
+            val state = states[sessionId] ?: return null
+            if (!state.sessionCancelHeld) return null
+            val uniqueIds = messageIds.distinct()
+            if (uniqueIds.any { it in state.activeMessageIds }) return null
+            uniqueIds.map { msgId ->
+                state.activeMessageIds.add(msgId)
+                val key = messageLockKey(sessionId, msgId)
+                heldTokens[key] = sessionId to msgId
+                key
+            }
         }
 
-    fun release(vararg keys: String) = synchronized(locks) {
-        keys.forEach { locks.remove(it) }
-    }
+    fun release(vararg keys: String) = release(keys.toList())
 
-    fun release(keys: Collection<String>) = synchronized(locks) {
-        locks.removeAll(keys.toSet())
+    fun release(keys: Collection<String>) = synchronized(guard) {
+        keys.forEach { key ->
+            val entry = heldTokens.remove(key) ?: return@forEach
+            val (sessionId, messageId) = entry
+            val state = states[sessionId] ?: return@forEach
+            if (messageId == null) {
+                state.sessionCancelHeld = false
+            } else {
+                state.activeMessageIds.remove(messageId)
+            }
+            if (!state.sessionCancelHeld && state.activeMessageIds.isEmpty()) {
+                states.remove(sessionId)
+            }
+        }
     }
 }
 
@@ -484,9 +514,16 @@ internal class ChatDraftActions(
     fun updateAiDraftInMessage(message: AiChatMessageEntity, updatedDraft: AiTransactionDraft, done: (Boolean) -> Unit) {
         val lockKey = tryAcquireMessageLock(message.sessionId, message.id) ?: return done(false)
         runtime.scope.launch {
+            var completed = false
             try {
-                val repo = runtime.awaitRepo() ?: return@launch done(false)
-                if (sessions.activeSessionId.value != message.sessionId) return@launch done(false)
+                val repo = runCatchingCancellable { runtime.awaitRepo() }.getOrElse { err ->
+                    runtime.showToast("账单更新失败：${err.message ?: "未知错误"}")
+                    return@launch
+                } ?: run {
+                    runtime.showToast("账本尚未就绪，请稍后重试")
+                    return@launch
+                }
+                if (sessions.activeSessionId.value != message.sessionId) return@launch
                 val stateNow = uiState.value
                 val latestMsg = stateNow.activeChatMessages.firstOrNull { it.id == message.id } ?: message
                 val existingDraft = AiDraftPayloadCodec.findDraft(latestMsg.payloadJson, updatedDraft.draftId)
@@ -495,24 +532,40 @@ internal class ChatDraftActions(
                 val mirror = runCatchingCancellable { repo.editChatDraft(message, reconciledDraft, catalog) }
                     .getOrElse {
                         runtime.showToast(it.message ?: "账单更新失败")
-                        return@launch done(false)
+                        return@launch
                     }
+                completed = true
                 done(true)
                 if (mirror.saved) {
                     runtime.showToast("已更新该笔入账账单")
                     val uid = mirror.savedStableUid
                     if (uid != null && existingDraft?.categoryName != mirror.categoryName && mirror.merchant.isNotBlank()) {
-                        val suggestion = categorySuggestion(uid, repo.getMemorySettings(),
-                            repo.getAllMemoryEvidence(), repo.getAllMemoryRules())
+                        val suggestion = runCatchingCancellable {
+                            categorySuggestion(
+                                uid,
+                                repo.getMemorySettings(),
+                                repo.getAllMemoryEvidence(),
+                                repo.getAllMemoryRules()
+                            )
+                        }.getOrNull()
                         val category = stateNow.categories.firstOrNull { it.id == suggestion?.targetValue }
                         if (suggestion != null && category != null) {
                             val epoch = repo.currentLedgerEpoch()
                             runtime.showUndoToast("以后把「${mirror.merchant}」记到「${category.name}」吗？", "记住") {
                                 runtime.scope.launch {
-                                    if (epoch == repo.currentLedgerEpoch() && categorySuggestion(uid, repo.getMemorySettings(),
-                                            repo.getAllMemoryEvidence(), repo.getAllMemoryRules()) == suggestion)
+                                    val stillValid = runCatchingCancellable {
+                                        epoch == repo.currentLedgerEpoch() && categorySuggestion(
+                                            uid,
+                                            repo.getMemorySettings(),
+                                            repo.getAllMemoryEvidence(),
+                                            repo.getAllMemoryRules()
+                                        ) == suggestion
+                                    }.getOrDefault(false)
+                                    if (stillValid) {
                                         memory.saveMemoryRule(suggestion)
-                                    else runtime.showToast("账单或习惯已变化，请重新核对")
+                                    } else {
+                                        runtime.showToast("账单或习惯已变化，请重新核对")
+                                    }
                                 }
                             }
                         }
@@ -525,8 +578,13 @@ internal class ChatDraftActions(
                         awaitingAccountCandidates = emptyList()
                     )
                 }
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: Exception) {
+                runtime.showToast("账单更新失败：${err.message ?: "未知错误"}")
             } finally {
                 releaseLocks(lockKey)
+                if (!completed) done(false)
             }
         }
     }

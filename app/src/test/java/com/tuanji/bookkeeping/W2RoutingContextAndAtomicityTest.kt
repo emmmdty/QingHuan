@@ -217,45 +217,68 @@ class W2RoutingContextAndAtomicityTest {
     @Test
     fun draftActionLockRegistry_preventsConfirmAndCancelInterleavingUnderConcurrency() {
         val registry = DraftActionLockRegistry()
-        // 1) 单卡确认持锁时，同卡取消与会话级批量取消目标卡均被互斥阻塞
+        // 1) 双向互斥方向 A：先拿消息锁 -> 再拿同会话取消锁必须被拒，释放后恢复
         val cardLock = registry.tryAcquireMessageLock(sessionId = 7L, messageId = 101L)
         assertNotNull(cardLock)
         assertNull("同卡重复加锁必须被拒绝", registry.tryAcquireMessageLock(7L, 101L))
-        val sessionLock = registry.tryAcquireSessionCancelLock(7L)
-        assertNotNull(sessionLock)
-        assertNull("目标卡已被确认持锁时，会话批量取消不得抢占", registry.tryAcquireMessageLocksUnderSession(7L, listOf(101L, 102L)))
-        registry.release(sessionLock!!)
+        assertNull("会话已有活跃消息锁时，会话取消锁必须被拒绝", registry.tryAcquireSessionCancelLock(7L))
+        assertNotNull("不同会话取消锁互不影响", registry.tryAcquireSessionCancelLock(8L)?.also { registry.release(it) })
         registry.release(cardLock!!)
+        val sessionLockAfterRelease = registry.tryAcquireSessionCancelLock(7L)
+        assertNotNull("释放消息锁后应可获取会话取消锁", sessionLockAfterRelease)
+        registry.release(sessionLockAfterRelease!!)
 
-        // 2) 会话批量取消持锁时，该会话任意卡片的新确认/取消均被互斥阻塞
+        // 2) 双向互斥方向 B：先拿会话取消锁 -> 再拿同会话任意消息锁必须被拒，释放后恢复
         val batchSessionLock = registry.tryAcquireSessionCancelLock(7L)
         assertNotNull(batchSessionLock)
-        assertNull("批量取消进行中时，同会话单卡操作必须等待", registry.tryAcquireMessageLock(7L, 102L))
-        assertNotNull("不同会话互不影响", registry.tryAcquireMessageLock(8L, 102L)?.also { registry.release(it) })
-        registry.release(batchSessionLock!!)
+        assertNull("同会话取消锁不可重入", registry.tryAcquireSessionCancelLock(7L))
+        assertNull("批量取消进行中时，同会话单卡操作必须被拒绝", registry.tryAcquireMessageLock(7L, 102L))
+        val subLocks = registry.tryAcquireMessageLocksUnderSession(7L, listOf(101L, 102L))
+        assertNotNull("会话取消锁持有者应可锁定其目标消息", subLocks)
+        assertNotNull("不同会话单卡锁互不影响", registry.tryAcquireMessageLock(8L, 102L)?.also { registry.release(it) })
+        registry.release(subLocks!! + batchSessionLock!!)
+        assertNotNull("释放会话取消锁后应可恢复获取单卡锁", registry.tryAcquireMessageLock(7L, 102L)?.also { registry.release(it) })
 
-        // 3) 多线程并发争抢同一卡片锁：任意时刻最多只有一个线程持锁
+        // 3) 多线程并发争抢同一会话的消息锁与会话取消锁：任意时刻二者绝不能同时持有
         val workers = 8
         val pool = Executors.newFixedThreadPool(workers)
         val startGate = CountDownLatch(1)
-        val activeHolders = AtomicInteger(0)
-        val maxConcurrentHolders = AtomicInteger(0)
+        val activeMessageHolders = AtomicInteger(0)
+        val activeSessionCancelHolders = AtomicInteger(0)
+        val overlapViolations = AtomicInteger(0)
+        val maxConcurrentSameCard = AtomicInteger(0)
         val acquiredCount = AtomicInteger(0)
         try {
-            val futures = (1..workers).map {
+            val futures = (1..workers).map { idx ->
                 pool.submit {
                     startGate.await(3, TimeUnit.SECONDS)
-                    repeat(50) {
-                        val key = registry.tryAcquireMessageLock(7L, 999L)
-                        if (key != null) {
-                            try {
-                                val current = activeHolders.incrementAndGet()
-                                maxConcurrentHolders.accumulateAndGet(current, Math::max)
-                                acquiredCount.incrementAndGet()
-                                Thread.yield()
-                            } finally {
-                                activeHolders.decrementAndGet()
-                                registry.release(key)
+                    repeat(60) {
+                        if (idx % 2 == 0) {
+                            val key = registry.tryAcquireMessageLock(7L, 999L)
+                            if (key != null) {
+                                try {
+                                    val msgHolders = activeMessageHolders.incrementAndGet()
+                                    maxConcurrentSameCard.accumulateAndGet(msgHolders, Math::max)
+                                    if (activeSessionCancelHolders.get() > 0) overlapViolations.incrementAndGet()
+                                    acquiredCount.incrementAndGet()
+                                    Thread.yield()
+                                } finally {
+                                    activeMessageHolders.decrementAndGet()
+                                    registry.release(key)
+                                }
+                            }
+                        } else {
+                            val key = registry.tryAcquireSessionCancelLock(7L)
+                            if (key != null) {
+                                try {
+                                    val cancelHolders = activeSessionCancelHolders.incrementAndGet()
+                                    if (cancelHolders > 1 || activeMessageHolders.get() > 0) overlapViolations.incrementAndGet()
+                                    acquiredCount.incrementAndGet()
+                                    Thread.yield()
+                                } finally {
+                                    activeSessionCancelHolders.decrementAndGet()
+                                    registry.release(key)
+                                }
                             }
                         }
                     }
@@ -264,8 +287,10 @@ class W2RoutingContextAndAtomicityTest {
             startGate.countDown()
             futures.forEach { it.get(10, TimeUnit.SECONDS) }
             assertTrue(acquiredCount.get() > 0)
-            assertEquals("同一卡片互斥锁绝不允许并发双入", 1, maxConcurrentHolders.get())
-            assertNotNull("释放后锁可再次正常获取", registry.tryAcquireMessageLock(7L, 999L)?.also { registry.release(it) })
+            assertEquals("同一卡片互斥锁绝不允许并发双入", 1, maxConcurrentSameCard.get())
+            assertEquals("会话取消锁与消息锁绝不允许并发重叠", 0, overlapViolations.get())
+            assertNotNull("释放后消息锁可再次正常获取", registry.tryAcquireMessageLock(7L, 999L)?.also { registry.release(it) })
+            assertNotNull("释放后会取消锁可再次正常获取", registry.tryAcquireSessionCancelLock(7L)?.also { registry.release(it) })
         } finally {
             pool.shutdownNow()
         }
@@ -297,6 +322,12 @@ class W2RoutingContextAndAtomicityTest {
                 "$method 的 db.withTransaction 内部严禁嵌套 withContext(Dispatchers.IO)",
                 txBlock.contains("withContext(Dispatchers.IO)")
             )
+            if (method == "confirmChatDraftInTransaction") {
+                assertTrue(
+                    "confirmChatDraftInTransaction 必须使用严格 revision 相等校验",
+                    txBlock.contains("proposedDraft.revision != currentDraft.revision")
+                )
+            }
         }
     }
 

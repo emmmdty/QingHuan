@@ -907,8 +907,11 @@ internal object AiLedgerHarnessBridge {
     private val scheduleNoImmediateDebitRegex = Regex(
         """[，,]别(?:现在|直接|今天|就)*(?:扣钱|扣款|记成今天的消费|入账)[。！! ]*$"""
     )
+    private val refundNotIncomeClauseRegex = Regex(
+        """[，,；;]\s*(?:不要|别|勿)记成收入[。！!？?]*$"""
+    )
     private val prohibitionRegex = Regex(
-        """请勿|不准|别帮|暂不|(?:^|[，,；;。！!\s])(?:不要|不用|别)(?:帮我|替我)?(?:把|将|删|删除|删掉|改|修改|动|移|清|记|入账|合并|恢复|取消|撤销|执行|操作|处理|设置|归档|停用)"""
+        """请勿|不准|别帮|暂不|(?:^|[，,；;。！!\s])(?:不要|不用|别)(?:帮我|替我)?(?:把|将|删|删除|删掉|改|修改|动|移|清|记|入账|合并|恢复|取消|撤销|执行|操作|处理|设置|归档|停用|退|退款|报销|选|选择)"""
     )
     private val assistantClarifyHintRegex = Regex(
         """哪一?笔|哪一?条|哪一?个|请(?:说明|确认|选择|补充|告诉我|指定)|候选|匹配.{0,8}多笔|命中\s*\d+\s*笔|(?:^|\n)\s*[1-9][.、）)]"""
@@ -931,18 +934,19 @@ internal object AiLedgerHarnessBridge {
     internal fun requestsChange(text: String, recentHistory: List<LlmHistoryTurn> = emptyList()): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
-        if (candidateSelectionRegex.containsMatchIn(trimmed)) return true
-        if (TurnPlanner.isRefundRequest(trimmed)) return true
-        // 剥离“，不要删其他的”等局部范围保护子句，避免误杀合法写请求。
+        // 先剥离“，不要删其他的”“，别记成收入”等局部范围/方向保护子句，再优先拦截强禁止与纯询问。
         val core = trimmed
             .replace(otherScopeExclusionRegex, "")
             .replace(scheduleNoImmediateDebitRegex, "")
+            .replace(refundNotIncomeClauseRegex, "")
             .trim()
         if (core.isEmpty()) return false
         if (prohibitionRegex.containsMatchIn(core)) return false
         if (pureQuestionPrefixRegex.containsMatchIn(core)) return false
         if (capabilityQuestionRegex.matches(core)) return false
         if (statusQuestionRegex.containsMatchIn(core)) return false
+        if (candidateSelectionRegex.containsMatchIn(core)) return true
+        if (TurnPlanner.isRefundRequest(core)) return true
         if (isFollowUpReference(core, recentHistory)) return true
         val hasQuestionTone = core.contains('？') || core.contains('?') || Regex("""吗[。！!？?]*$""").containsMatchIn(core)
         if (hasQuestionTone) {

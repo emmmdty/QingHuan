@@ -2031,7 +2031,7 @@ class BookkeepingRepository(
             }
             val currentDraft = currentPayload.drafts.firstOrNull { it.draftId == proposedDraft.draftId }
                 ?: throw IllegalStateException("草稿已不存在，请重新核对")
-            if (proposedDraft.revision < currentDraft.revision) {
+            if (proposedDraft.revision != currentDraft.revision) {
                 throw IllegalStateException("草稿已更新，请重新确认")
             }
             if (currentDraft.cancelled) {
