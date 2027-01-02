@@ -40,7 +40,10 @@ internal sealed interface VisionGateExecution<out T> {
 internal class CapturePrivacyGate(
     private val screenshotSupported: () -> Boolean,
     private val themePreferences: ThemePreferences,
-    private val captureScreenshot: suspend () -> File?
+    private val captureScreenshot: suspend () -> File?,
+    private val tempScreenshotDir: File? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val staleThresholdMillis: Long = DEFAULT_STALE_THRESHOLD_MILLIS
 ) {
     /** 读取当前 AI 外发授权范围；读取失败时保守视为未授权。 */
     suspend fun currentScopes(): AiSendScopes? =
@@ -91,7 +94,15 @@ internal class CapturePrivacyGate(
         }
         if (!isContextValid()) return VisionGateExecution.ContextChanged
 
+        cleanupStaleTempScreenshots(
+            dir = tempScreenshotDir,
+            nowMillis = nowMillis(),
+            staleThresholdMillis = staleThresholdMillis
+        )
+
+        val taskStartedAt = nowMillis()
         var screenshotFile: File? = null
+        var completedWithoutTimeoutOrCancel = false
         try {
             suspend fun execute(): VisionGateExecution<T> {
                 onBeforeScreenshot?.invoke()
@@ -141,15 +152,79 @@ internal class CapturePrivacyGate(
                 }
             }
 
-            return if (totalTimeoutMs != null) {
-                withTimeoutOrNull(totalTimeoutMs) { execute() } ?: VisionGateExecution.AiFailedOrTimeout
+            val execution = if (totalTimeoutMs != null) {
+                withTimeoutOrNull(totalTimeoutMs) { execute() }
             } else {
                 execute()
             }
+            if (execution != null && execution != VisionGateExecution.ScreenshotFailed) {
+                completedWithoutTimeoutOrCancel = true
+            }
+            return execution ?: VisionGateExecution.AiFailedOrTimeout
         } catch (cancel: CancellationException) {
             throw cancel
         } finally {
-            runCatching { screenshotFile?.delete() }
+            val deleted = screenshotFile?.let { deleteTempFile(it) } ?: true
+            val sweepDir = tempScreenshotDir
+                ?: screenshotFile?.parentFile?.takeIf { it.name == TEMP_SCREENSHOT_DIR_NAME }
+            cleanupStaleTempScreenshots(
+                dir = sweepDir,
+                nowMillis = nowMillis(),
+                staleThresholdMillis = staleThresholdMillis,
+                includeNewerThanMillis = if (!completedWithoutTimeoutOrCancel || !deleted) taskStartedAt else null
+            )
+        }
+    }
+
+    companion object {
+        const val TEMP_SCREENSHOT_DIR_NAME = "a11y_vision_tmp"
+        const val TEMP_SCREENSHOT_PREFIX = "a11y_ai_"
+        const val TEMP_SCREENSHOT_SUFFIX = ".jpg"
+        const val DEFAULT_STALE_THRESHOLD_MILLIS = 5 * 60 * 1000L
+
+        fun tempScreenshotDir(cacheDir: File): File = File(cacheDir, TEMP_SCREENSHOT_DIR_NAME)
+
+        internal fun deleteTempFile(file: File): Boolean {
+            if (!file.exists()) return true
+            val firstTry = runCatching { file.delete() }.getOrDefault(false)
+            if (firstTry || !file.exists()) return true
+            val retry = runCatching { file.delete() }.getOrDefault(false)
+            if (retry || !file.exists()) return true
+            runCatching { file.deleteOnExit() }
+            return false
+        }
+
+        /**
+         * 仅清理专属临时截屏目录（TEMP_SCREENSHOT_DIR_NAME）下的临时截图文件，
+         * 严禁触碰用户附件目录或任何非临时截图文件。
+         */
+        internal fun cleanupStaleTempScreenshots(
+            dir: File?,
+            nowMillis: Long = System.currentTimeMillis(),
+            staleThresholdMillis: Long = DEFAULT_STALE_THRESHOLD_MILLIS,
+            includeNewerThanMillis: Long? = null
+        ): Int {
+            if (dir == null || !dir.exists() || !dir.isDirectory || dir.name != TEMP_SCREENSHOT_DIR_NAME) {
+                return 0
+            }
+            val files = runCatching { dir.listFiles() }.getOrNull() ?: return 0
+            var removed = 0
+            for (file in files) {
+                if (!file.isFile) continue
+                val name = file.name
+                if (!name.startsWith(TEMP_SCREENSHOT_PREFIX) || !name.endsWith(TEMP_SCREENSHOT_SUFFIX)) {
+                    continue
+                }
+                val lastMod = runCatching { file.lastModified() }.getOrDefault(0L)
+                val isStale = nowMillis - lastMod >= staleThresholdMillis
+                val isCurrentResidual = includeNewerThanMillis != null && lastMod >= includeNewerThanMillis
+                if (isStale || isCurrentResidual) {
+                    if (deleteTempFile(file)) {
+                        removed++
+                    }
+                }
+            }
+            return removed
         }
     }
 }

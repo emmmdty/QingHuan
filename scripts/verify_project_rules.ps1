@@ -1,4 +1,4 @@
-﻿# 项目规则检查器（R01–R18：代码、Schema、性能、模块依赖与品牌规则）
+﻿# 项目规则检查器（R01–R19：代码、Schema、性能、模块依赖、协程取消安全与品牌规则）
 # 用法: pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify_project_rules.ps1 [-RepoRoot <path>]
 # 退出码: 0 = 无错误，1 = 至少一条错误。每条发现输出: [Rxx] file:line message
 param([string]$RepoRoot = "")
@@ -385,6 +385,57 @@ foreach ($f in @($mainKt | Where-Object { $_.FullName -match '[/\\]ui[/\\]' })) 
         $ctor = $noComments.Substring($parenStart, $end - $parenStart + 1)
         if ($ctor -match '\btoastMessage\b') {
             Add-Finding '18' (Rel $f.FullName) (Line-Of $noComments $mState.Index) 'TuanJiUiState 禁止包含 toastMessage（请保持独立 StateFlow，避免触发全树重组）'
+        }
+    }
+}
+
+# ==============================================================================
+# R19: no-bare-runcatching-in-coroutine
+# 在 suspend 函数或 launch/async/withContext/coroutineScope/supervisorScope/LaunchedEffect 块内，
+# 禁止对挂起调用使用裸 runCatching（须改用 runCatchingCancellable，避免吞掉 CancellationException）。
+# ==============================================================================
+$r19SuspendFnPattern = [regex]'(?m)^[ \t]*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|internal|protected|override|open|final|inline|operator|infix|tailrec)\s+)*suspend\s+fun\s+'
+$r19CoroutineBlockPattern = [regex]'(?<![A-Za-z0-9_])(?:launch|async|withContext|coroutineScope|supervisorScope|LaunchedEffect)\s*(?:\([^)]*\))?\s*\{'
+$r19SuspendingCallPattern = [regex]'\.(?:first|firstOrNull|collect|collectLatest|await|awaitAll|withLock)\s*[\(\{]|\b(?:withContext|withTimeout|withTimeoutOrNull|delay|coroutineScope|supervisorScope|suspendCancellableCoroutine|yield)\s*[\(\{]'
+foreach ($f in $mainKt) {
+    if ($f.Name -eq 'SafeCall.kt') { continue }
+    $text = Read-Text $f.FullName
+    if ($null -eq $text -or $text -notmatch '\brunCatching\s*\{') { continue }
+    $noComments = [regex]::Replace($text, '/\*[\s\S]*?\*/', { param($m) ($m.Value -replace '[^\n]', ' ') })
+    $noComments = [regex]::Replace($noComments, '(?m)//.*$', '')
+    $localSuspends = @([regex]::Matches($noComments, '\bsuspend\s+fun\s+(?:<[^>]+>\s+)?(?:[A-Za-z0-9_.]+\.)?([A-Za-z_]\w*)\s*\(') |
+        ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+    $localSuspendRegex = if ($localSuspends.Count -gt 0) {
+        [regex]('\b(' + (($localSuspends | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\s*\(')
+    } else { $null }
+
+    $reportedOffsets = [System.Collections.Generic.HashSet[int]]::new()
+    $candidateBlocks = @()
+    foreach ($fn in $r19SuspendFnPattern.Matches($noComments)) {
+        $sigEnd = $noComments.IndexOf('{', $fn.Index)
+        $eqIdx = $noComments.IndexOf('=', $fn.Index)
+        if ($sigEnd -ge 0 -and ($eqIdx -lt 0 -or $sigEnd -lt $eqIdx)) {
+            $blk = Get-BraceBlock $noComments $fn.Index
+            if ($null -ne $blk) { $candidateBlocks += $blk }
+        }
+    }
+    foreach ($cb in $r19CoroutineBlockPattern.Matches($noComments)) {
+        $blk = Get-BraceBlock $noComments $cb.Index
+        if ($null -ne $blk) { $candidateBlocks += $blk }
+    }
+
+    foreach ($blk in $candidateBlocks) {
+        foreach ($rc in [regex]::Matches($blk.Text, '\brunCatching\s*\{')) {
+            $absIdx = $blk.Index + $rc.Index
+            if ($reportedOffsets.Contains($absIdx)) { continue }
+            $rcBlk = Get-BraceBlock $noComments $absIdx
+            if ($null -eq $rcBlk) { continue }
+            $callsSuspend = $r19SuspendingCallPattern.IsMatch($rcBlk.Text) -or
+                ($null -ne $localSuspendRegex -and $localSuspendRegex.IsMatch($rcBlk.Text))
+            if ($callsSuspend) {
+                $reportedOffsets.Add($absIdx) | Out-Null
+                Add-Finding '19' (Rel $f.FullName) (Line-Of $noComments $absIdx) '协程/挂起上下文内禁止对挂起调用使用裸 runCatching，请改用 runCatchingCancellable'
+            }
         }
     }
 }

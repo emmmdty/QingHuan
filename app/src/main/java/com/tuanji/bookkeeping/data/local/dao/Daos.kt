@@ -398,6 +398,9 @@ interface TransactionDao {
     @Query("SELECT occurredAtMillis FROM transactions WHERE deletedAtMillis IS NULL")
     fun observeActiveOccurredAt(): Flow<List<Long>>
 
+    @Query("SELECT COUNT(*) FROM transactions WHERE deletedAtMillis IS NULL AND occurredAtMillis BETWEEN :startMillis AND :endMillis")
+    suspend fun countActiveInRange(startMillis: Long, endMillis: Long): Int
+
     @Query(
         """
         SELECT

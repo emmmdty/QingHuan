@@ -115,6 +115,7 @@ abstract class TuanJiDatabase : RoomDatabase() {
     companion object {
         @Volatile
         private var INSTANCE: TuanJiDatabase? = null
+        private val instanceLock = Any()
         private const val DB_NAME = "tuanji_bookkeeping.db"
 
         /**
@@ -511,15 +512,23 @@ abstract class TuanJiDatabase : RoomDatabase() {
         }
 
         /** 首次打开失败隔离旧库后，释放单例以便用新库重试。 */
-        @Synchronized
         fun resetInstance() {
-            val current = INSTANCE
-            INSTANCE = null
-            runCatching { current?.close() }
+            val current = synchronized(instanceLock) {
+                val existing = INSTANCE
+                INSTANCE = null
+                existing
+            }
+            if (current != null) {
+                try {
+                    current.close()
+                } catch (_: Throwable) {
+                    // 关闭旧实例失败不阻断后续隔离与重建新实例的恢复流程
+                }
+            }
         }
 
         fun getInstance(context: Context): TuanJiDatabase {
-            return INSTANCE ?: synchronized(this) {
+            return INSTANCE ?: synchronized(instanceLock) {
                 INSTANCE ?: run {
                     val appCtx = context.applicationContext
                     val bootstrap = DatabaseEncryptionManager.prepareEncryptedDatabase(appCtx, DB_NAME)

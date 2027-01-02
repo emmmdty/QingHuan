@@ -42,7 +42,7 @@ object AiChatTaskManager {
     private const val DONE_NOTIFICATION_BASE_ID = 42_000
 
     @Volatile
-    internal var taskDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+    internal var taskDispatcher: CoroutineDispatcher = Dispatchers.Default
 
     private val appScope = CoroutineScope(SupervisorJob())
 
@@ -130,15 +130,25 @@ object AiChatTaskManager {
         @Volatile
         private var currentKey: Long
     ) {
-        fun rebindSession(sessionId: Long) {
-            if (currentKey == sessionId) return
+        fun rebindSession(sessionId: Long): Boolean {
             val oldKey = currentKey
-            currentKey = sessionId
+            if (oldKey == sessionId) return true
+            var rebound = false
             _tasksBySession.update { map ->
+                rebound = false
                 val cur = map[oldKey]?.takeIf { it.taskId == taskId } ?: return@update map
+                val existing = map[sessionId]
+                if (existing != null && existing.taskId != taskId) {
+                    // 目标会话已存在其他活跃任务时禁止覆盖，避免产生孤儿 Job 或丢失原任务状态
+                    return@update map
+                }
+                rebound = true
                 (map - oldKey) + (sessionId to cur.copy(sessionId = sessionId))
             }
+            if (!rebound) return false
+            currentKey = sessionId
             refreshBackgroundServiceIfNeeded()
+            return true
         }
 
         fun updateProgress(update: AiProgressUpdate) {
@@ -238,6 +248,14 @@ object AiChatTaskManager {
                 notice = block(handle)
             } catch (ce: CancellationException) {
                 throw ce
+            } catch (err: Throwable) {
+                val summary = err.message?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
+                    ?: "后台处理遇到异常，请返回对话重试"
+                notice = TaskCompletionNotice(
+                    title = "清欢智记处理失败",
+                    body = summary,
+                    markUnreadIfNotViewing = true
+                )
             } finally {
                 jobsByTaskId.remove(taskId)
                 val finalSessionId = handle.currentSessionId()
@@ -252,13 +270,15 @@ object AiChatTaskManager {
                     } else if (!isForeground.get()) {
                         AiChatBackgroundService.updateNotification(ctx)
                     }
-                    if (notice != null && finalSessionId != null) {
-                        if (!isForeground.get()) {
-                            _unreadCompletedSessions.update { it + finalSessionId }
+                }
+                if (notice != null && finalSessionId != null) {
+                    if (!isForeground.get()) {
+                        _unreadCompletedSessions.update { it + finalSessionId }
+                        if (ctx != null) {
                             postCompletionNotification(ctx, finalSessionId, notice)
-                        } else if (notice.markUnreadIfNotViewing) {
-                            _unreadCompletedSessions.update { it + finalSessionId }
                         }
+                    } else if (notice.markUnreadIfNotViewing) {
+                        _unreadCompletedSessions.update { it + finalSessionId }
                     }
                 }
             }
@@ -319,8 +339,12 @@ object AiChatTaskManager {
         }
     }
 
-    private fun doneNotificationId(sessionId: Long): Int =
-        DONE_NOTIFICATION_BASE_ID + ((sessionId and 0x3FFF).toInt())
+    internal fun doneNotificationId(sessionId: Long): Int {
+        // 折叠全部 64 位到 30 位无符号区间 [0, 0x3FFF_FFFF]，避免低 14 位简单碰撞且保证落在固定正整数偏移内
+        val folded = sessionId xor (sessionId ushr 30) xor (sessionId ushr 60)
+        val offset = (folded and 0x3FFF_FFFFL).toInt()
+        return DONE_NOTIFICATION_BASE_ID + offset
+    }
 
     private fun hasNotificationPermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true

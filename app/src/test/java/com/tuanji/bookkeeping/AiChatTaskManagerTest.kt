@@ -27,12 +27,19 @@ class AiChatTaskManagerTest {
     fun setUp() {
         AiChatTaskManager.taskDispatcher = Dispatchers.Default
         AiChatTaskManager.cancelAllTasks()
+        AiChatTaskManager.clearAllUnreadAndNotifications()
     }
 
     @After
     fun tearDown() {
         AiChatTaskManager.cancelAllTasks()
-        AiChatTaskManager.taskDispatcher = Dispatchers.Main.immediate
+        AiChatTaskManager.clearAllUnreadAndNotifications()
+        AiChatTaskManager.taskDispatcher = Dispatchers.Default
+    }
+
+    @Test
+    fun defaultDispatcherIsBackgroundDefault() {
+        assertEquals(Dispatchers.Default, AiChatTaskManager.taskDispatcher)
     }
 
     @Test
@@ -157,5 +164,107 @@ class AiChatTaskManagerTest {
         assertEquals(1, reasoningCalls.get())
         assertEquals(listOf("本月餐饮", "共 120 元"), chunks)
         assertEquals("本月餐饮共 120 元", text)
+    }
+
+    @Test
+    fun uncaughtExceptionInTaskIsCaughtCleansStateAndMarksSessionUnread() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        assertTrue(
+            AiChatTaskManager.launchTask(initialSessionId = 505L, canStop = true) {
+                started.complete(Unit)
+                throw IllegalStateException("模拟未捕获异常")
+            }
+        )
+        started.await()
+
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (AiChatTaskManager.activeTaskForSession(505L) != null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(15)
+        }
+        assertNull(AiChatTaskManager.activeTaskForSession(505L))
+        assertTrue(505L in AiChatTaskManager.unreadCompletedSessions.value)
+        // 异常清理后同一会话应可重新发起任务
+        assertTrue(AiChatTaskManager.launchTask(initialSessionId = 505L, canStop = true) { null })
+        val clearDeadline = System.currentTimeMillis() + 3_000L
+        while (AiChatTaskManager.hasActiveTasks() && System.currentTimeMillis() < clearDeadline) {
+            Thread.sleep(15)
+        }
+        assertFalse(AiChatTaskManager.hasActiveTasks())
+    }
+
+    @Test
+    fun rebindSessionDoesNotOverwriteExistingActiveTaskOnTargetSession() = runBlocking {
+        val existingStarted = CompletableDeferred<Unit>()
+        val existingHold = CompletableDeferred<Unit>()
+        val rebindResult = CompletableDeferred<Boolean>()
+        val reboundAfterFree = CompletableDeferred<Boolean>()
+        val secondHold = CompletableDeferred<Unit>()
+
+        assertTrue(
+            AiChatTaskManager.launchTask(initialSessionId = 606L, canStop = true, initialStatus = "原任务处理中") {
+                existingStarted.complete(Unit)
+                existingHold.await()
+                null
+            }
+        )
+        existingStarted.await()
+        val originalTaskId = AiChatTaskManager.activeTaskForSession(606L)!!.taskId
+
+        assertTrue(
+            AiChatTaskManager.launchTask(initialSessionId = null, canStop = true, initialStatus = "待重绑定任务") { handle ->
+                val firstAttempt = handle.rebindSession(606L)
+                rebindResult.complete(firstAttempt)
+                secondHold.await()
+                val secondAttempt = handle.rebindSession(606L)
+                reboundAfterFree.complete(secondAttempt)
+                null
+            }
+        )
+
+        // 目标会话 606 已有原任务，rebind 必须返回 false 且不覆盖原任务状态
+        assertFalse(rebindResult.await())
+        assertEquals(originalTaskId, AiChatTaskManager.activeTaskForSession(606L)?.taskId)
+        assertNotNull(AiChatTaskManager.activeTaskForSession(null))
+
+        // 放行原任务，等待 606 空闲后再次重绑定应成功
+        existingHold.complete(Unit)
+        val freeDeadline = System.currentTimeMillis() + 3_000L
+        while (AiChatTaskManager.activeTaskForSession(606L) != null && System.currentTimeMillis() < freeDeadline) {
+            Thread.sleep(15)
+        }
+        secondHold.complete(Unit)
+        assertTrue(reboundAfterFree.await())
+
+        val clearDeadline = System.currentTimeMillis() + 3_000L
+        while (AiChatTaskManager.hasActiveTasks() && System.currentTimeMillis() < clearDeadline) {
+            Thread.sleep(15)
+        }
+        assertFalse(AiChatTaskManager.hasActiveTasks())
+    }
+
+    @Test
+    fun doneNotificationIdAvoids14BitCollisionAndStaysInPositiveFixedRange() {
+        val base = 42_000
+        val maxExpected = base + 0x3FFF_FFFF
+        val samples = listOf(
+            0L, 1L, 2L, 1L + 16_384L, 1L + (1L shl 30), 1L + (1L shl 32),
+            -1L, Long.MIN_VALUE, Long.MAX_VALUE
+        )
+        for (sid in samples) {
+            val id = AiChatTaskManager.doneNotificationId(sid)
+            assertTrue("通知 ID 须为正整数且 >= $base: $id", id in base..maxExpected)
+        }
+        // 低 14 位相同的不同会话 ID 不应再直接碰撞
+        assertFalse(
+            AiChatTaskManager.doneNotificationId(1L) == AiChatTaskManager.doneNotificationId(1L + 16_384L)
+        )
+        assertFalse(
+            AiChatTaskManager.doneNotificationId(1L) == AiChatTaskManager.doneNotificationId(1L + (1L shl 30))
+        )
+        assertFalse(
+            AiChatTaskManager.doneNotificationId(1L) == AiChatTaskManager.doneNotificationId(1L + (1L shl 32))
+        )
+        val sequential = (1L..10_000L).map { AiChatTaskManager.doneNotificationId(it) }.toSet()
+        assertEquals(10_000, sequential.size)
     }
 }
